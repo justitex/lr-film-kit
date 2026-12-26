@@ -6,6 +6,7 @@
 /cache/
 .env
 .lr-film-private.env
+.lr-film-*.env
 .DS_Store
 .lr-film-data/
 /adobe-snapshot*.json
