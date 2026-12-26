@@ -3,6 +3,10 @@
 LR film 是在自己 Mac 上執行的 RAW 瀏覽、挑片與修圖網頁服務。照片留在原本的資料夾或 NAS，不會上傳到任何雲端。
 目前**完整支援 Sony A7CR（ILCE-7CR）與 A7C II（ILCE-7CM2）**的 RAW 相機風格與精準預覽；其他相機的 JPG 可以瀏覽、挑片，RAW 相機風格要另外加支援。
 
+> **伺服器一定要是 Mac。** LR film 的伺服器只能裝在 Apple Silicon Mac（macOS 14 以上）上，**Windows 和 Linux 電腦不能當伺服器**，用 WSL、Docker 或 Windows 虛擬機也不行。原因是縮圖、預覽和 RAW／DNG 轉檔都靠 macOS 內建的 `sips`；人像磨皮的臉部與姿勢偵測用 macOS 的 Vision；打包匯出用 macOS 的 `ditto`；開機自動執行用 macOS 的 LaunchAgent。
+>
+> **但 Windows 電腦可以當「使用端」。** 伺服器裝在一台 Mac 上（Mac mini 就夠），Windows 電腦、iPhone、iPad、Android 手機都用瀏覽器（Chrome、Edge、Safari）連進來使用，不用另外安裝 LR film（見第 5 步）。只有 Windows 電腦的話，需要先準備一台 Mac 當伺服器。
+
 > 這份 kit **不附 Adobe 的相機風格檔（DCP）與鏡頭描述檔**。它們屬於 Adobe，請從你自己安裝的 Adobe 軟體取得（見第 3 步）。
 
 ---
@@ -11,6 +15,7 @@ LR film 是在自己 Mac 上執行的 RAW 瀏覽、挑片與修圖網頁服務�
 
 | 項目 | 最低 | 建議 |
 |---|---|---|
+| 伺服器作業系統 | **只支援 macOS**（Windows、Linux 不能當伺服器） | — |
 | 電腦 | Apple Silicon Mac（M1 以上） | M2 Pro／M3 以上 |
 | macOS | 14 以上 | 最新版 |
 | 記憶體 | 16 GB | 32 GB 以上（6100 萬像素 RAW 的精準預覽與輸出較吃記憶體） |
@@ -146,11 +151,13 @@ node scripts/setup-camera-profiles.js             # 複製並產生設定檔
 
 ## 5. 從外面連線（手機、平板、其他電腦）
 
+使用端不限作業系統：Windows、Mac、iPhone、iPad、Android 只要有瀏覽器就能用。Windows 電腦一樣裝 Tailscale 並登入同一個帳號，再用 Chrome 或 Edge 打開下面的網址；網址列右側的「安裝」可以把它變成獨立視窗的 App。
+
 LR film 只監聽本機 `127.0.0.1`，**不要**在路由器開連接埠，也不要用 Tailscale Funnel 把主服務公開到網路上。
 
 ### 5-1. 用 Tailscale（建議，只有你自己的裝置能連）
 
-1. 在 Mac 和手機都安裝 Tailscale，用同一個帳號登入。
+1. 在 Mac 和要連進來的裝置（手機、平板、Windows 電腦）都安裝 Tailscale，用同一個帳號登入。
 2. 在 Mac 上執行（把 Mac 的 4173 透過 tailnet 內的 HTTPS 提供出去）：
 
    ```sh
@@ -247,7 +254,9 @@ launchctl kickstart -k gui/$(id -u)/com.lr-film.private
 ```text
 請依照 docs/FRIEND_SETUP.md 協助我在這台 Mac 安裝 LR film。規則：
 1. 每一步先說明要做什麼、改哪個檔案，經我同意才執行。
-2. 先檢查系統需求（晶片、macOS、記憶體、可用空間）、Node 版本（需要 v26 以上）、
+   第一步先確認這台電腦是 Apple Silicon Mac、macOS 14 以上；如果是 Windows 或 Linux，
+   就停下來告訴我「伺服器必須裝在 Mac 上，這台只能當使用端」，不要嘗試安裝或改寫程式。
+2. 再檢查系統需求（晶片、macOS、記憶體、可用空間）、Node 版本（需要 v26 以上）、
    RawTherapee 5.13 是否在 /Applications、ffmpeg 是否已安裝，列出缺什麼。
 3. 問我照片放在哪裡（本機、外接硬碟或 NAS），幫我建立 .lr-film-private.env，
    路徑有空白要加單引號；備份位置必須在另一顆實體硬碟。
