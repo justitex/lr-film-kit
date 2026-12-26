@@ -84,6 +84,42 @@ export async function readJpegXmp(filePath) {
   }
 }
 
+// XMP inside a DNG (TIFF): tag 700 in the first IFD. LRC writes here, not a sidecar.
+export async function readTiffXmp(filePath) {
+  const handle = await open(filePath, 'r');
+  try {
+    const head = Buffer.alloc(8);
+    if ((await handle.read(head, 0, 8, 0)).bytesRead < 8) return null;
+    const order = head.toString('latin1', 0, 2);
+    if (order !== 'II' && order !== 'MM') return null;
+    const little = order === 'II';
+    const u16 = (buffer, at) => (little ? buffer.readUInt16LE(at) : buffer.readUInt16BE(at));
+    const u32 = (buffer, at) => (little ? buffer.readUInt32LE(at) : buffer.readUInt32BE(at));
+    if (u16(head, 2) !== 42) return null;
+    const ifd = u32(head, 4);
+    const countBuffer = Buffer.alloc(2);
+    if ((await handle.read(countBuffer, 0, 2, ifd)).bytesRead < 2) return null;
+    const count = u16(countBuffer, 0);
+    if (count === 0 || count > 1000) return null;
+    const entries = Buffer.alloc(count * 12);
+    if ((await handle.read(entries, 0, entries.length, ifd + 2)).bytesRead < entries.length) return null;
+    for (let index = 0; index < count; index += 1) {
+      const at = index * 12;
+      if (u16(entries, at) !== 700) continue;
+      const type = u16(entries, at + 2);
+      const length = u32(entries, at + 4);
+      if ((type !== 1 && type !== 7) || length === 0 || length > MAX_SIDECAR_BYTES) return null;
+      if (length <= 4) return entries.subarray(at + 8, at + 8 + length).toString('utf8');
+      const body = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(body, 0, length, u32(entries, at + 8));
+      return body.subarray(0, bytesRead).toString('utf8');
+    }
+    return null;
+  } finally {
+    await handle.close();
+  }
+}
+
 // LRC names a sidecar <stem>.xmp; some tools use <name>.xmp. Case-insensitive.
 export function sidecarName(entries, item) {
   const wanted = [`${item.stem}.xmp`, `${item.name}.xmp`].map((name) => name.toLowerCase());
@@ -144,6 +180,9 @@ export async function scanLrcXmp({ candidates, resolve, current, onProgress = ()
           const buffer = await readFile(path.join(directory, sidecar));
           if (buffer.length <= MAX_SIDECAR_BYTES) xml = buffer.toString('utf8');
           if (xml) summary.sidecars += 1;
+        } else if (String(item.extension).toLowerCase().replace(/^\./u, '') === 'dng') {
+          xml = await readTiffXmp(absolute);
+          if (xml) summary.embedded += 1;
         } else if (JPEG_EXTENSIONS.has(`.${String(item.extension).toLowerCase().replace(/^\./u, '')}`)) {
           xml = await readJpegXmp(absolute);
           if (xml) summary.embedded += 1;

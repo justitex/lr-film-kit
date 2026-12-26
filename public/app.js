@@ -1939,15 +1939,16 @@ function updateDiscardButton() {
   document.querySelector('#show-quarantine').hidden = isQuarantinedView();
 }
 
-function openShortcuts() {
-  const dialog = document.querySelector('#shortcuts-dialog');
-  if (!dialog.open) dialog.showModal();
+// 手勢與快捷鍵 now lives in 設定 as its own tab.
+async function openShortcuts() {
+  await openPreferences();
+  showPrefTab('shortcuts');
 }
 
 // ? opens the gesture and shortcut sheet from the gallery or the viewer.
 document.addEventListener('keydown', (event) => {
   if (event.key !== '?' || typingTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
-  if (document.querySelector('dialog[open]:not(#viewer):not(#shortcuts-dialog)')) return;
+  if (document.querySelector('dialog[open]:not(#viewer):not(#preferences-dialog)')) return;
   event.preventDefault();
   openShortcuts();
 });
@@ -1972,7 +1973,6 @@ function initializeViewerMore() {
       more.querySelector('summary').focus();
     }
   });
-  document.querySelector('#open-shortcuts').addEventListener('click', openShortcuts);
   document.querySelector('#show-quarantine').addEventListener('click', () => {
     document.querySelector('#close-viewer').click();
     elements.flagFilter.value = 'quarantined';
@@ -7518,17 +7518,11 @@ document.querySelector('#lock-app')?.addEventListener('click', async () => {
   window.location.replace('/');
 });
 
-const hintsToggle = document.querySelector('#toggle-hints');
+// 操作說明 (small on-screen hints): switched in 設定 → 顯示與操作.
 function applyHints(show) {
   document.body.classList.toggle('show-hints', show);
-  hintsToggle?.setAttribute('aria-pressed', String(show));
 }
 applyHints(readStoredJson('lr-film-show-hints', false) === true);
-hintsToggle?.addEventListener('click', () => {
-  const show = !document.body.classList.contains('show-hints');
-  applyHints(show);
-  storeJson('lr-film-show-hints', show);
-});
 elements.loadMore.addEventListener('click', () => loadPage());
 elements.downloadManifest.addEventListener('click', downloadFolderManifest);
 elements.createPortabilityPackage.addEventListener('click', createPortabilityPackage);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { parseXmpMarkers, readJpegXmp, scanLrcXmp, applyLrcImport, undoLrcImport, latestImport } from '../src/lrc-xmp.js';
+import { parseXmpMarkers, readJpegXmp, readTiffXmp, scanLrcXmp, applyLrcImport, undoLrcImport, latestImport } from '../src/lrc-xmp.js';
 import { MarkerStore } from '../src/markers.js';
 import { normalizePreferences, PreferencesStore } from '../src/preferences.js';
 
@@ -115,4 +115,37 @@ test('a stale scan is refused, and the switch is a boolean that defaults to off'
   assert.equal(store.get().lrcXmpImport, false);
   assert.equal((await store.update({ lrcXmpImport: true })).lrcXmpImport, true);
   assert.equal(new PreferencesStore(dataRoot, { cacheMaxMb: 1024, videoCacheMaxMb: 512 }).get().lrcXmpImport, true);
+});
+
+function dngWithXmp(xml, little = true) {
+  const xmp = Buffer.from(xml, 'utf8');
+  const header = Buffer.alloc(8);
+  const ifd = Buffer.alloc(2 + 2 * 12 + 4);
+  const w16 = (b, v, at) => (little ? b.writeUInt16LE(v, at) : b.writeUInt16BE(v, at));
+  const w32 = (b, v, at) => (little ? b.writeUInt32LE(v, at) : b.writeUInt32BE(v, at));
+  header.write(little ? 'II' : 'MM', 0, 'latin1');
+  w16(header, 42, 2); w32(header, 8, 4);
+  w16(ifd, 2, 0);
+  w16(ifd, 256, 2); w16(ifd, 4, 4); w32(ifd, 1, 6); w32(ifd, 100, 10); // ImageWidth
+  w16(ifd, 700, 14); w16(ifd, 1, 16); w32(ifd, xmp.length, 18); w32(ifd, 8 + ifd.length, 22);
+  return Buffer.concat([header, ifd, xmp]);
+}
+
+test('readTiffXmp reads tag 700 from a DNG in either byte order, and DNG scans use it', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'lrc-dng-'));
+  await mkdir(path.join(dir, 'f'));
+  await writeFile(path.join(dir, 'f', 'A.DNG'), dngWithXmp(sidecar('xmp:Rating="5" xmp:Label="Purple"')));
+  await writeFile(path.join(dir, 'f', 'B.dng'), dngWithXmp(sidecar('xmp:Rating="3"'), false));
+  await writeFile(path.join(dir, 'f', 'C.dng'), Buffer.from('not a tiff at all'));
+  assert.match(await readTiffXmp(path.join(dir, 'f', 'A.DNG')), /xmp:Rating="5"/);
+  assert.match(await readTiffXmp(path.join(dir, 'f', 'B.dng')), /xmp:Rating="3"/);
+  assert.equal(await readTiffXmp(path.join(dir, 'f', 'C.dng')), null);
+  const item = (id, name) => ({ id, name, stem: name.split('.')[0], extension: name.split('.').pop(), mediaType: 'raw', relativePath: `f/${name}` });
+  const markers = new MarkerStore();
+  const scan = await scanLrcXmp({
+    candidates: [item('media-dng1', 'A.DNG'), item('media-dng2', 'B.dng'), item('media-dng3', 'C.dng')],
+    resolve: (entry) => path.join(dir, entry.relativePath), current: (ids) => markers.getMany(ids),
+  });
+  assert.equal(scan.summary.embedded, 2);
+  assert.deepEqual(scan.changes.map((c) => `${c.mediaId}:${c.field}=${c.value}`).sort(), ['media-dng1:color=purple', 'media-dng1:rating=5', 'media-dng2:rating=3']);
 });

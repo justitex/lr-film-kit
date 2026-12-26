@@ -1969,7 +1969,7 @@ async function handle(request, response) {
     });
     if (request.method === 'GET' && url.pathname === '/api/lrc-xmp') return json(response, 200, await status());
     if (request.method !== 'POST') return json(response, 405, { error: 'Method not allowed' });
-    if (!enabled) return json(response, 409, { error: '請先在偏好設定打開「讀取 LRC 的 XMP 星等與色標」' });
+    if (!enabled) return json(response, 409, { error: '請先在設定打開「讀取 LRC 的 XMP 星等與色標」' });
     if (lrcXmp.state === 'scanning' || lrcXmp.state === 'applying') return json(response, 409, { error: '上一個動作還在進行中' });
     if (url.pathname === '/api/lrc-xmp/scan') {
       const candidates = catalog.xmpCandidates();

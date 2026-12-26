@@ -1235,10 +1235,9 @@ dialog.survey-dialog::backdrop { background: #000; }
   box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
   min-height: 2.25rem; padding: 0 .9rem; font-size: .82rem; line-height: 1;
 }
-#open-preferences { width: 2.25rem; padding: 0; font-size: 1.05rem; }
+#open-preferences .settings-icon { display: none; font-size: 1.05rem; }
 @media (pointer: coarse) {
   .topbar .actions > button, .topbar .actions .activity > summary { min-height: 2.6rem; }
-  #open-preferences { width: 2.6rem; }
 }
 @media (max-width: 650px) {
   .topbar .actions { gap: .4rem; }
@@ -1318,3 +1317,16 @@ dialog.preferences-dialog .memory-head { flex: none; }
 .memory-close { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: 2.25rem; padding: 0 .9rem; }
 @media (pointer: coarse) { .memory-close { min-height: 2.6rem; min-width: 3.5rem; } }
 @media (max-width: 650px) { dialog.preferences-dialog { height: calc(100dvh - 1.5rem); } }
+
+/* 設定 button: the word, unless the header is squeezed (phone) — then the icon. */
+@media (max-width: 650px) {
+  #open-preferences { width: 2.25rem; padding: 0; }
+  #open-preferences .settings-text { display: none; }
+  #open-preferences .settings-icon { display: inline; }
+}
+@media (max-width: 650px) and (pointer: coarse) { #open-preferences { width: 2.6rem; } }
+/* 手勢與快捷鍵 inside 設定: one column, rows like the other tabs. */
+.pref-panel .shortcuts-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+.pref-panel .shortcuts-grid section { min-width: 0; }
+.pref-panel .shortcuts-grid dl { grid-template-columns: minmax(8.5rem, max-content) minmax(0, 1fr); gap: .45rem .9rem; }
+.pref-panel .shortcuts-grid dt { white-space: normal; }

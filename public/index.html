@@ -9,20 +9,18 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-    <link rel="stylesheet" href="/styles.css?v=92">
+    <link rel="stylesheet" href="/styles.css?v=93">
   </head>
   <body>
     <header class="topbar">
       <h1>LR film</h1>
       <div class="actions">
-        <button id="toggle-hints" type="button" aria-pressed="false" title="顯示／隱藏操作說明">說明</button>
-        <button id="open-shortcuts" class="hint-only" type="button" title="手勢與快捷鍵（?）">手勢與快捷鍵</button>
         <details id="activity" class="activity">
           <summary id="activity-button" title="背景工作">工作 <span id="activity-count" class="activity-count" hidden></span></summary>
           <div id="activity-panel" class="activity-panel" role="status" aria-live="polite"></div>
         </details>
         <button id="refresh" type="button">重新掃描</button>
-        <button id="open-preferences" type="button" title="偏好設定（⌘,）" aria-label="偏好設定">⚙︎</button>
+        <button id="open-preferences" type="button" title="設定（⌘,）" aria-label="設定"><span class="settings-text">設定</span><span class="settings-icon" aria-hidden="true">⚙︎</span></button>
         <button id="lock-app" type="button" hidden title="登出並回到密碼頁">鎖定</button>
       </div>
       <div class="topbar-alerts">
@@ -1043,63 +1041,6 @@
       </form>
     </dialog>
 
-    <dialog id="shortcuts-dialog" class="sheet-dialog shortcuts-dialog" aria-labelledby="shortcuts-title">
-      <form method="dialog" class="sheet-form">
-        <h2 id="shortcuts-title">手勢與快捷鍵</h2>
-        <div class="shortcuts-grid">
-          <section>
-            <h3>圖庫</h3>
-            <dl>
-              <dt>雙指捏合／⌘ 或 Ctrl＋滾輪</dt><dd>縮放縮圖</dd>
-              <dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>放大／縮小縮圖</dd>
-              <dt><kbd>I</kbd></dt><dd>顯示／隱藏縮圖資訊</dd>
-              <dt><kbd>[</kbd> 或 <kbd>F7</kbd></dt><dd>收合／展開相片目錄</dd>
-              <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>在縮圖間移動；<kbd>Enter</kbd> 開啟</dd>
-              <dt><kbd>Shift</kbd>＋點選</dt><dd>選取一個範圍（手機：長按）</dd>
-              <dt><kbd>?</kbd></dt><dd>開啟這份說明</dd>
-            </dl>
-          </section>
-          <section>
-            <h3>單張檢視</h3>
-            <dl>
-              <dt>左右滑動／<kbd>←</kbd> <kbd>→</kbd></dt><dd>上一張／下一張（編修面板開著時停用滑動）</dd>
-              <dt>雙擊／雙指捏合</dt><dd>放大；放大後拖曳平移</dd>
-              <dt>長按照片／<kbd>\</kbd></dt><dd>暫看編修前</dd>
-              <dt><kbd>F</kbd>（平板、電腦）</dt><dd>全畫布：收起兩側面板</dd>
-              <dt><kbd>Y</kbd></dt><dd>分割比較</dd>
-              <dt><kbd>H</kbd> ／ <kbd>J</kbd></dt><dd>直方圖／過曝與死黑提示</dd>
-              <dt><kbd>⌘</kbd>/<kbd>Ctrl</kbd>＋<kbd>Z</kbd> ／ ＋<kbd>Shift</kbd></dt><dd>復原／重做調整</dd>
-              <dt><kbd>⌘</kbd>/<kbd>Ctrl</kbd>＋<kbd>S</kbd></dt><dd>儲存編修</dd>
-              <dt><kbd>⌘</kbd>/<kbd>Ctrl</kbd>＋<kbd>Shift</kbd>＋<kbd>C</kbd> ／ <kbd>V</kbd></dt><dd>複製／貼上設定</dd>
-              <dt><kbd>Delete</kbd></dt><dd>移到隔離區（30 天內可復原）</dd>
-              <dt>雙擊滑桿</dt><dd>該項歸零</dd>
-            </dl>
-          </section>
-          <section>
-            <h3>挑片（單張檢視，或圖庫中選中的縮圖）</h3>
-            <dl>
-              <dt><kbd>P</kbd> ／ <kbd>X</kbd> ／ <kbd>U</kbd></dt><dd>精選／淘汰候選／取消旗幟</dd>
-              <dt><kbd>0</kbd>–<kbd>5</kbd></dt><dd>星等（0 為取消）</dd>
-              <dt><kbd>6</kbd> <kbd>7</kbd> <kbd>8</kbd> <kbd>9</kbd></dt><dd>紅／黃／綠／藍色標</dd>
-              <dt><kbd>Shift</kbd>＋<kbd>A</kbd></dt><dd>自動跳下一張（標記後前往下一張）</dd>
-            </dl>
-            <label class="auto-pick-check"><input id="auto-advance" type="checkbox"> 自動跳下一張</label>
-          </section>
-          <section>
-            <h3>裁切（<kbd>R</kbd>）</h3>
-            <dl>
-              <dt><kbd>X</kbd></dt><dd>直橫互換</dd>
-              <dt><kbd>A</kbd></dt><dd>鎖定比例</dd>
-              <dt><kbd>O</kbd> ／ <kbd>Shift</kbd>＋<kbd>O</kbd></dt><dd>切換構圖線／翻轉方向</dd>
-              <dt><kbd>Enter</kbd> ／ <kbd>Esc</kbd></dt><dd>套用／取消</dd>
-            </dl>
-          </section>
-        </div>
-        <div class="sheet-actions">
-          <button value="close" class="primary-action">知道了</button>
-        </div>
-      </form>
-    </dialog>
 
     <dialog id="auto-pick-dialog" class="sheet-dialog auto-pick-dialog" aria-labelledby="auto-pick-title">
       <form method="dialog" class="sheet-form">
@@ -1308,11 +1249,12 @@
     <dialog id="preferences-dialog" class="sheet-dialog preferences-dialog" aria-labelledby="preferences-title">
       <form method="dialog" class="sheet-form">
         <div class="memory-head">
-          <h2 id="preferences-title">偏好設定</h2>
+          <h2 id="preferences-title">設定</h2>
           <button value="cancel" class="memory-close" formnovalidate>關閉</button>
         </div>
-        <div class="pref-tabs" role="tablist" aria-label="偏好設定分類">
+        <div class="pref-tabs" role="tablist" aria-label="設定分類">
           <button type="button" role="tab" data-pref-tab="display" aria-selected="true">顯示與操作</button>
+          <button type="button" role="tab" data-pref-tab="shortcuts" aria-selected="false">手勢與快捷鍵</button>
           <button type="button" role="tab" data-pref-tab="storage" aria-selected="false">快取</button>
           <button type="button" role="tab" data-pref-tab="sources" aria-selected="false">照片來源</button>
           <button type="button" role="tab" data-pref-tab="access" aria-selected="false">連線與安全</button>
@@ -1330,12 +1272,64 @@
           <label class="pref-row"><span>縮圖下方顯示檔名與拍攝資訊</span><input id="pref-thumb-info" type="checkbox"></label>
           <label class="pref-row"><span>預設排序</span><select id="pref-library-sort"></select></label>
           <label class="pref-row"><span>瀏覽資料夾時包含子資料夾</span><input id="pref-include-subfolders" type="checkbox"></label>
-          <label class="pref-row"><span>顯示操作說明</span><input id="pref-show-hints" type="checkbox"></label>
+          <label class="pref-row"><span>顯示操作說明（介面上的小字提示）</span><input id="pref-show-hints" type="checkbox"></label>
           <label class="pref-row"><span>標記後自動跳到下一張</span><input id="pref-auto-advance" type="checkbox"></label>
           <label class="pref-row"><span>編修時顯示直方圖</span><input id="pref-histogram" type="checkbox"></label>
           <label class="pref-row"><span>裁切參考線</span><select id="pref-crop-overlay"></select></label>
           <label class="pref-row"><span>影片預設靜音</span><input id="pref-video-muted" type="checkbox"></label>
           <label class="pref-row"><span>檢視大圖時顯示底片帶</span><input id="pref-viewer-strip" type="checkbox"></label>
+          </div>
+        </section>
+
+        <section class="pref-panel" data-pref-panel="shortcuts" role="tabpanel" hidden>
+          <div class="shortcuts-grid">
+            <section>
+              <h3>圖庫</h3>
+              <dl>
+                <dt>雙指捏合／⌘ 或 Ctrl＋滾輪</dt><dd>縮放縮圖</dd>
+                <dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>放大／縮小縮圖</dd>
+                <dt><kbd>I</kbd></dt><dd>顯示／隱藏縮圖資訊</dd>
+                <dt><kbd>[</kbd> 或 <kbd>F7</kbd></dt><dd>收合／展開相片目錄</dd>
+                <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>在縮圖間移動；<kbd>Enter</kbd> 開啟</dd>
+                <dt><kbd>Shift</kbd>＋點選</dt><dd>選取一個範圍（手機：長按）</dd>
+                <dt><kbd>?</kbd></dt><dd>開啟這一頁</dd>
+                <dt><kbd>⌘</kbd>/<kbd>Ctrl</kbd>＋<kbd>,</kbd></dt><dd>開啟設定</dd>
+              </dl>
+            </section>
+            <section>
+              <h3>單張檢視</h3>
+              <dl>
+                <dt>左右滑動／<kbd>←</kbd> <kbd>→</kbd></dt><dd>上一張／下一張（編修面板開著時停用滑動）</dd>
+                <dt>雙擊／雙指捏合</dt><dd>放大；放大後拖曳平移</dd>
+                <dt>長按照片／<kbd>\</kbd></dt><dd>暫看編修前</dd>
+                <dt><kbd>F</kbd>（平板、電腦）</dt><dd>全畫布：收起兩側面板</dd>
+                <dt><kbd>Y</kbd></dt><dd>分割比較</dd>
+                <dt><kbd>H</kbd> ／ <kbd>J</kbd></dt><dd>直方圖／過曝與死黑提示</dd>
+                <dt><kbd>⌘</kbd>/<kbd>Ctrl</kbd>＋<kbd>Z</kbd> ／ ＋<kbd>Shift</kbd></dt><dd>復原／重做調整</dd>
+                <dt><kbd>⌘</kbd>/<kbd>Ctrl</kbd>＋<kbd>S</kbd></dt><dd>儲存編修</dd>
+                <dt><kbd>⌘</kbd>/<kbd>Ctrl</kbd>＋<kbd>Shift</kbd>＋<kbd>C</kbd> ／ <kbd>V</kbd></dt><dd>複製／貼上設定</dd>
+                <dt><kbd>Delete</kbd></dt><dd>移到隔離區（30 天內可復原）</dd>
+                <dt>雙擊滑桿</dt><dd>該項歸零</dd>
+              </dl>
+            </section>
+            <section>
+              <h3>挑片（單張檢視，或圖庫中選中的縮圖）</h3>
+              <dl>
+                <dt><kbd>P</kbd> ／ <kbd>X</kbd> ／ <kbd>U</kbd></dt><dd>精選／淘汰候選／取消旗幟</dd>
+                <dt><kbd>0</kbd>–<kbd>5</kbd></dt><dd>星等（0 為取消）</dd>
+                <dt><kbd>6</kbd> <kbd>7</kbd> <kbd>8</kbd> <kbd>9</kbd></dt><dd>紅／黃／綠／藍色標</dd>
+                <dt><kbd>Shift</kbd>＋<kbd>A</kbd></dt><dd>自動跳下一張（標記後前往下一張）</dd>
+              </dl>
+            </section>
+            <section>
+              <h3>裁切（<kbd>R</kbd>）</h3>
+              <dl>
+                <dt><kbd>X</kbd></dt><dd>直橫互換</dd>
+                <dt><kbd>A</kbd></dt><dd>鎖定比例</dd>
+                <dt><kbd>O</kbd> ／ <kbd>Shift</kbd>＋<kbd>O</kbd></dt><dd>切換構圖線／翻轉方向</dd>
+                <dt><kbd>Enter</kbd> ／ <kbd>Esc</kbd></dt><dd>套用／取消</dd>
+              </dl>
+            </section>
           </div>
         </section>
 
@@ -1366,7 +1360,7 @@
         </section>
 
         <section class="pref-panel" data-pref-panel="lrc" role="tabpanel" hidden>
-          <p class="sheet-note">把 Lightroom Classic 寫在 XMP 裡的<strong>星等</strong>和<strong>色標</strong>讀進 LR film。只讀取，不會改照片或 XMP 檔。RAW 讀旁邊的 <code>.xmp</code>，JPEG 讀檔案內的 XMP。LRC 要先寫出 XMP：選取照片後按 ⌘S，或在目錄設定勾選「自動將更改寫入 XMP」。LRC 的留用／排除旗標不會寫進 XMP，所以讀不到，也不會動到 LR film 的旗標。</p>
+          <p class="sheet-note">把 Lightroom Classic 寫在 XMP 裡的<strong>星等</strong>和<strong>色標</strong>讀進 LR film。只讀取，不會改照片或 XMP 檔。RAW 讀旁邊的 <code>.xmp</code>，JPEG 和 DNG 讀檔案內的 XMP。LRC 要先寫出 XMP：選取照片後按 ⌘S，或在目錄設定勾選「自動將更改寫入 XMP」。LRC 的留用／排除旗標不會寫進 XMP，所以讀不到，也不會動到 LR film 的旗標。</p>
           <div class="pref-rows">
           <label class="pref-row"><span>讀取 LRC 的 XMP 星等與色標</span><input id="pref-lrc-enabled" type="checkbox"></label>
           </div>
@@ -1401,6 +1395,6 @@
       </form>
     </dialog>
 
-    <script type="module" src="/app.js?v=115"></script>
+    <script type="module" src="/app.js?v=116"></script>
   </body>
 </html>
