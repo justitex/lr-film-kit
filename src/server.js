@@ -65,6 +65,7 @@ import { StyleNotFoundError, StyleStore, styleFromXmp, styleToXmp } from './styl
 import { brandedStatic } from './branding.js';
 import { assertWritableFoldersOutsideLibraries } from './library-guard.js';
 import { PreferencesStore } from './preferences.js';
+import { scanLrcXmp, applyLrcImport, undoLrcImport, latestImport } from './lrc-xmp.js';
 import { buildTrashList } from './trash-list.js';
 import { applyStyleToRecipe, normalizeStyleAmount } from '../public/style-merge.js';
 import { parseByteRange, pruneVideoCache, VideoProxyManager } from './video-proxy.js';
@@ -131,6 +132,7 @@ const recipes = new RecipeStore(path.join(config.dataRoot, 'recipes.sqlite'));
 const mediaIdMigrations = catalog.recipeIdMigrations();
 recipes.migratePhotoIds(mediaIdMigrations);
 const markers = new MarkerStore(path.join(config.dataRoot, 'markers.sqlite'));
+const lrcXmp = { state: 'idle', progress: null, error: null, scan: null };
 const navigationCheckpoints = new NavigationCheckpointStore(path.join(config.dataRoot, 'navigation.sqlite'));
 const smartCollections = new SmartCollectionStore(path.join(config.dataRoot, 'navigation.sqlite'));
 const locations = new LocationStore(path.join(config.dataRoot, 'locations.sqlite'));
@@ -1951,6 +1953,65 @@ async function handle(request, response) {
     const mediaId = url.searchParams.get('mediaId');
     if (mediaId && !catalog.get(mediaId)) return json(response, 404, { error: 'Media item not found' });
     return json(response, 200, { conflicts: markers.conflicts(mediaId) });
+  }
+
+  // LRC 星等／色標匯入 (D-103): read-only scan of XMP, then an explicit apply
+  // that only fills empty fields; every route refuses while the switch is off.
+  if (url.pathname.startsWith('/api/lrc-xmp')) {
+    const enabled = preferences.get().lrcXmpImport === true;
+    const status = async () => ({
+      enabled,
+      state: lrcXmp.state,
+      progress: lrcXmp.progress,
+      error: lrcXmp.error,
+      scan: lrcXmp.scan ? { scanId: lrcXmp.scan.scanId, scannedAt: lrcXmp.scan.scannedAt, summary: lrcXmp.scan.summary, changes: lrcXmp.scan.changes.length } : null,
+      lastImport: await latestImport(config.dataRoot),
+    });
+    if (request.method === 'GET' && url.pathname === '/api/lrc-xmp') return json(response, 200, await status());
+    if (request.method !== 'POST') return json(response, 405, { error: 'Method not allowed' });
+    if (!enabled) return json(response, 409, { error: '請先在偏好設定打開「讀取 LRC 的 XMP 星等與色標」' });
+    if (lrcXmp.state === 'scanning' || lrcXmp.state === 'applying') return json(response, 409, { error: '上一個動作還在進行中' });
+    if (url.pathname === '/api/lrc-xmp/scan') {
+      const candidates = catalog.xmpCandidates();
+      Object.assign(lrcXmp, { state: 'scanning', progress: { done: 0, total: candidates.length }, error: null, scan: null });
+      scanLrcXmp({
+        candidates,
+        resolve: (item) => catalog.sourcePath(item),
+        current: (ids) => markers.getMany(ids),
+        onProgress: (done, total) => { lrcXmp.progress = { done, total }; },
+      }).then((scan) => {
+        Object.assign(lrcXmp, { state: 'ready', scan });
+      }).catch((error) => {
+        Object.assign(lrcXmp, { state: 'idle', error: error.message });
+      });
+      return json(response, 202, await status());
+    }
+    try {
+      const body = await readJson(request, 4 * 1024);
+      if (url.pathname === '/api/lrc-xmp/apply') {
+        if (lrcXmp.state !== 'ready' || !lrcXmp.scan || body.scanId !== lrcXmp.scan.scanId) {
+          return json(response, 409, { error: '掃描結果已變動，請重新掃描' });
+        }
+        lrcXmp.state = 'applying';
+        try {
+          const result = await applyLrcImport({ scan: lrcXmp.scan, markers, dataRoot: config.dataRoot });
+          Object.assign(lrcXmp, { state: 'idle', scan: null });
+          return json(response, 200, { ...result, status: await status() });
+        } catch (error) {
+          lrcXmp.state = 'ready';
+          throw error;
+        }
+      }
+      if (url.pathname === '/api/lrc-xmp/undo') {
+        const result = await undoLrcImport({ importId: body.importId, markers, dataRoot: config.dataRoot });
+        Object.assign(lrcXmp, { scan: null, state: 'idle' });
+        return json(response, 200, { ...result, status: await status() });
+      }
+    } catch (error) {
+      if (error instanceof TypeError) return json(response, 400, { error: error.message });
+      throw error;
+    }
+    return json(response, 404, { error: 'Not found' });
   }
 
   // 偏好設定: the few server settings that may change at run time, plus a

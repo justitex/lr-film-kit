@@ -1317,6 +1317,7 @@
           <button type="button" role="tab" data-pref-tab="sources" aria-selected="false">照片來源</button>
           <button type="button" role="tab" data-pref-tab="access" aria-selected="false">連線與安全</button>
           <button type="button" role="tab" data-pref-tab="camera" aria-selected="false">相機風格</button>
+          <button type="button" role="tab" data-pref-tab="lrc" aria-selected="false">LRC 匯入</button>
           <button type="button" role="tab" data-pref-tab="rejects" aria-selected="false">淘汰照片</button>
           <button type="button" role="tab" data-pref-tab="about" aria-selected="false">關於</button>
         </div>
@@ -1364,6 +1365,21 @@
           <dl id="pref-camera" class="pref-list"></dl>
         </section>
 
+        <section class="pref-panel" data-pref-panel="lrc" role="tabpanel" hidden>
+          <p class="sheet-note">把 Lightroom Classic 寫在 XMP 裡的<strong>星等</strong>和<strong>色標</strong>讀進 LR film。只讀取，不會改照片或 XMP 檔。RAW 讀旁邊的 <code>.xmp</code>，JPEG 讀檔案內的 XMP。LRC 要先寫出 XMP：選取照片後按 ⌘S，或在目錄設定勾選「自動將更改寫入 XMP」。LRC 的留用／排除旗標不會寫進 XMP，所以讀不到，也不會動到 LR film 的旗標。</p>
+          <div class="pref-rows">
+          <label class="pref-row"><span>讀取 LRC 的 XMP 星等與色標</span><input id="pref-lrc-enabled" type="checkbox"></label>
+          </div>
+          <p id="pref-lrc-off" class="sheet-note">目前關閉：打開這個開關後，才能掃描和套用。</p>
+          <button id="pref-lrc-scan" type="button" disabled>掃描 XMP</button>
+          <p id="pref-lrc-status" class="sheet-note" aria-live="polite"></p>
+          <dl id="pref-lrc-summary" class="pref-list" hidden></dl>
+          <label id="pref-lrc-confirm-row" class="pref-row pref-confirm" hidden><input id="pref-lrc-understand" type="checkbox"> <span>我了解：只補上 LR film 還沒標的星等和色標；已經在 LR film 標過的保留不動。套用後可以整批復原。</span></label>
+          <button id="pref-lrc-apply" type="button" disabled hidden>套用到 LR film</button>
+          <dl id="pref-lrc-last" class="pref-list" hidden></dl>
+          <button id="pref-lrc-undo" type="button" hidden>復原上次匯入</button>
+        </section>
+
         <section class="pref-panel" data-pref-panel="rejects" role="tabpanel" hidden>
           <p class="sheet-note"><strong>LR film 不會刪除、搬移或改名任何原始照片。</strong>「已刪除（隔離中）」只是在 LR film 裡隱藏，30 天內可復原。要真的清掉，先在這裡下載待刪清單，再到主機的終端機執行腳本：腳本會先列出檔案，經兩次確認後搬到照片資料夾旁的 <code>_LR-film-待刪</code> 資料夾（可還原），確定不要再自己刪掉那個資料夾。</p>
           <dl id="pref-rejects" class="pref-list"></dl>
@@ -1385,6 +1401,6 @@
       </form>
     </dialog>
 
-    <script type="module" src="/app.js?v=114"></script>
+    <script type="module" src="/app.js?v=115"></script>
   </body>
 </html>

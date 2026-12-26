@@ -23,7 +23,7 @@ function photo(file, content = 'raw-bytes') {
 test('preferences keep bounded numbers and persist them', async () => {
   const { root } = sandbox();
   const store = new PreferencesStore(root, { cacheMaxMb: 4096, videoCacheMaxMb: 2048 });
-  assert.deepEqual(store.get(), { cacheMaxMb: 4096, videoCacheMaxMb: 2048 });
+  assert.deepEqual(store.get(), { cacheMaxMb: 4096, videoCacheMaxMb: 2048, lrcXmpImport: false });
   await store.update({ cacheMaxMb: 8192 });
   assert.equal(new PreferencesStore(root, { cacheMaxMb: 4096, videoCacheMaxMb: 2048 }).get().cacheMaxMb, 8192);
   assert.throws(() => normalizePreferences({ cacheMaxMb: 10 }, { partial: true }), /between/u);

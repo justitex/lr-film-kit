@@ -1,5 +1,5 @@
 import { createPreviewQueue } from './preview-queue.js';
-const CACHE = 'lr-film-shell-v144';
+const CACHE = 'lr-film-shell-v145';
 const PREVIEWS = 'lr-film-device-previews-v1';
 const schedulePreview = createPreviewQueue(2);
 const SHELL = ['/preview-queue.js', '/', '/styles.css?v=89', '/app.js?v=113', '/style-merge.js?v=2', '/recipe-groups.js', '/auto-pick-score.js', '/iphone-share.js', '/memory-collage.js', '/offline-store.js', '/review-interactions.js', '/similar-compare.js', '/folder-tree.js', '/similar-review.js', '/grid-zoom.js', '/geometry-tools.js?v=2', '/look-preview.js?v=12', '/portrait-regions.js?v=6', '/portrait-smoothing-math.js', '/color-pipeline.js', '/manifest.webmanifest', '/video-placeholder.svg', '/icons/icon-192.png', '/icons/favicon-64.png'];

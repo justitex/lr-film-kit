@@ -1263,6 +1263,18 @@ export class Catalog {
     return internalAsset(row);
   }
 
+  // Every photo (not video) with what the LRC XMP import needs (D-103).
+  xmpCandidates() {
+    return this.db.prepare(`
+      SELECT id, name, stem, extension, media_type, relative_path FROM photos
+      WHERE root_key = ? AND media_type <> 'video'
+      ORDER BY relative_path
+    `).all(this.rootKey).map((row) => ({
+      id: row.id, name: row.name, stem: row.stem, extension: row.extension,
+      mediaType: row.media_type, relativePath: row.relative_path,
+    }));
+  }
+
   sourcePath(item) {
     if (!item?.relativePath) throw new Error('Media item has no source file');
     return this.resolveRelative(item.relativePath);

@@ -10579,3 +10579,132 @@ prefEls.trashCopy?.addEventListener('click', async () => {
     showToast('無法複製，請手動選取指令');
   }
 });
+
+// ---- LRC 星等／色標匯入 (D-103) -------------------------------------------
+const lrcEls = {
+  enabled: document.querySelector('#pref-lrc-enabled'),
+  off: document.querySelector('#pref-lrc-off'),
+  scan: document.querySelector('#pref-lrc-scan'),
+  status: document.querySelector('#pref-lrc-status'),
+  summary: document.querySelector('#pref-lrc-summary'),
+  confirmRow: document.querySelector('#pref-lrc-confirm-row'),
+  understand: document.querySelector('#pref-lrc-understand'),
+  apply: document.querySelector('#pref-lrc-apply'),
+  last: document.querySelector('#pref-lrc-last'),
+  undo: document.querySelector('#pref-lrc-undo'),
+};
+let lrcPoll = null;
+let lrcScanId = null;
+let lrcImportId = null;
+
+function renderLrc(data) {
+  lrcEls.enabled.checked = data.enabled;
+  lrcEls.off.hidden = data.enabled;
+  const busy = data.state === 'scanning' || data.state === 'applying';
+  lrcEls.scan.disabled = !data.enabled || busy;
+  if (data.state === 'scanning') {
+    const { done = 0, total = 0 } = data.progress ?? {};
+    statusText(lrcEls.status, `掃描中… ${done.toLocaleString()} / ${total.toLocaleString()}`);
+  } else if (data.error) {
+    statusText(lrcEls.status, `掃描失敗：${data.error}`, { warn: true });
+  } else if (!data.scan) {
+    statusText(lrcEls.status, '');
+  }
+  const scan = data.state === 'ready' ? data.scan : null;
+  lrcScanId = scan?.scanId ?? null;
+  lrcEls.summary.hidden = !scan;
+  lrcEls.confirmRow.hidden = !scan || scan.changes === 0;
+  lrcEls.apply.hidden = !scan || scan.changes === 0;
+  if (scan) {
+    const sum = scan.summary;
+    const unknown = Object.entries(sum.unknownLabels ?? {}).map(([label, count]) => `${label}（${count}）`).join('、');
+    prefList(lrcEls.summary, [
+      ['掃描的照片', `${sum.candidates.toLocaleString()} 張，${sum.folders.toLocaleString()} 個資料夾`],
+      ['找到 XMP', `${(sum.sidecars + sum.embedded).toLocaleString()} 個（RAW 旁的 .xmp ${sum.sidecars.toLocaleString()}、JPEG 內 ${sum.embedded.toLocaleString()}）`],
+      ['會補上星等', `${sum.rating.toLocaleString()} 張`, sum.rating ? 'ok' : null],
+      ['會補上色標', `${sum.color.toLocaleString()} 張`, sum.color ? 'ok' : null],
+      ['已經一樣', `${sum.same.toLocaleString()} 項`],
+      ['LR film 已標不同（保留）', `${sum.kept.toLocaleString()} 項`, sum.kept ? 'warn' : null],
+      ...(unknown ? [['認不得的色標名稱', unknown, 'warn']] : []),
+      ...(sum.unreadableFolders || sum.unreadableFiles ? [['讀不到', `${sum.unreadableFolders} 個資料夾、${sum.unreadableFiles} 個檔案（例如 NAS 離線）`, 'warn']] : []),
+    ]);
+    statusText(lrcEls.status, scan.changes ? `掃描完成（${new Date(scan.scannedAt).toLocaleTimeString()}）。確認下面的數字後再套用。` : '掃描完成：沒有需要補上的星等或色標。');
+  }
+  lrcEls.apply.disabled = !scan || !lrcEls.understand.checked || !data.enabled;
+  const last = data.lastImport;
+  lrcImportId = last && !last.undoneAt ? last.importId : null;
+  lrcEls.last.hidden = !last;
+  lrcEls.undo.hidden = !lrcImportId;
+  lrcEls.undo.disabled = !data.enabled || busy;
+  if (last) {
+    prefList(lrcEls.last, [
+      ['上次匯入', new Date(last.appliedAt).toLocaleString()],
+      ['內容', `星等 ${last.rating.toLocaleString()}、色標 ${last.color.toLocaleString()}`],
+      ...(last.undoneAt ? [['狀態', `已於 ${new Date(last.undoneAt).toLocaleString()} 復原`]] : []),
+    ]);
+  }
+  clearTimeout(lrcPoll);
+  if (data.state === 'scanning' && prefEls.dialog.open) lrcPoll = setTimeout(loadLrc, 1000);
+}
+
+async function loadLrc() {
+  try {
+    renderLrc(await requestJson('/api/lrc-xmp'));
+  } catch (error) {
+    statusText(lrcEls.status, `讀取失敗：${error.message}`, { warn: true });
+  }
+}
+
+async function lrcPost(pathname, body = {}) {
+  return requestJson(pathname, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+}
+
+lrcEls.enabled?.addEventListener('change', async () => {
+  const wanted = lrcEls.enabled.checked;
+  try {
+    await requestJson('/api/preferences', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lrcXmpImport: wanted }),
+    });
+    lrcEls.understand.checked = false;
+  } catch (error) {
+    lrcEls.enabled.checked = !wanted;
+    statusText(lrcEls.status, `無法切換：${error.message}`, { warn: true });
+  }
+  await loadLrc();
+});
+lrcEls.scan?.addEventListener('click', async () => {
+  lrcEls.understand.checked = false;
+  try { renderLrc(await lrcPost('/api/lrc-xmp/scan')); } catch (error) { statusText(lrcEls.status, error.message, { warn: true }); }
+});
+lrcEls.understand?.addEventListener('change', () => { lrcEls.apply.disabled = !lrcEls.understand.checked || !lrcScanId; });
+lrcEls.apply?.addEventListener('click', async () => {
+  if (!lrcScanId || !lrcEls.understand.checked) return;
+  lrcEls.apply.disabled = true;
+  try {
+    const result = await lrcPost('/api/lrc-xmp/apply', { scanId: lrcScanId });
+    lrcEls.understand.checked = false;
+    renderLrc(result.status);
+    statusText(lrcEls.status, `已套用 ${result.applied.toLocaleString()} 項${result.skipped ? `；${result.skipped} 項在掃描後已被改過，保留不動` : ''}。`);
+    loadPage({ reset: true });
+  } catch (error) {
+    statusText(lrcEls.status, `無法套用：${error.message}`, { warn: true });
+    await loadLrc();
+  }
+});
+lrcEls.undo?.addEventListener('click', async () => {
+  if (!lrcImportId) return;
+  lrcEls.undo.disabled = true;
+  try {
+    const result = await lrcPost('/api/lrc-xmp/undo', { importId: lrcImportId });
+    renderLrc(result.status);
+    statusText(lrcEls.status, `已復原 ${result.reverted.toLocaleString()} 項${result.kept ? `；${result.kept} 項之後又在 LR film 改過，保留不動` : ''}。`);
+    loadPage({ reset: true });
+  } catch (error) {
+    statusText(lrcEls.status, `無法復原：${error.message}`, { warn: true });
+    await loadLrc();
+  }
+});
+prefEls.open?.addEventListener('click', loadLrc);
+document.addEventListener('keydown', (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key === ',' && !event.altKey) loadLrc();
+});

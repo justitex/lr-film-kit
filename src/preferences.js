@@ -11,11 +11,14 @@ export const PREFERENCE_LIMITS = Object.freeze({
   cacheMaxMb: [256, 1024 * 1024],
   videoCacheMaxMb: [256, 1024 * 1024],
 });
+// On/off switches. lrcXmpImport (D-103) lets LR film read Lightroom Classic
+// ratings and colour labels from XMP; off by default.
+export const PREFERENCE_SWITCHES = Object.freeze({ lrcXmpImport: false });
 
 export class PreferencesStore {
   constructor(dataRoot, defaults) {
     this.file = path.join(dataRoot, 'preferences.json');
-    this.defaults = Object.freeze({ ...defaults });
+    this.defaults = Object.freeze({ ...PREFERENCE_SWITCHES, ...defaults });
     this.values = { ...this.defaults };
     try {
       const stored = JSON.parse(readFileSync(this.file, 'utf8'));
@@ -43,7 +46,12 @@ export function normalizePreferences(input, { partial = false } = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('Preferences must be an object');
   const result = {};
   for (const key of Object.keys(input)) {
-    if (!Object.hasOwn(PREFERENCE_LIMITS, key)) throw new TypeError(`Unknown preference: ${key}`);
+    if (!Object.hasOwn(PREFERENCE_LIMITS, key) && !Object.hasOwn(PREFERENCE_SWITCHES, key)) throw new TypeError(`Unknown preference: ${key}`);
+  }
+  for (const key of Object.keys(PREFERENCE_SWITCHES)) {
+    if (input[key] === undefined) continue;
+    if (typeof input[key] !== 'boolean') throw new TypeError(`${key} must be true or false`);
+    result[key] = input[key];
   }
   for (const [key, [minimum, maximum]] of Object.entries(PREFERENCE_LIMITS)) {
     if (input[key] === undefined) {
