@@ -10406,8 +10406,16 @@ const prefEls = {
 };
 
 function showPrefTab(name) {
-  for (const tab of prefEls.tabs) tab.setAttribute('aria-selected', String(tab.dataset.prefTab === name));
-  for (const panel of prefEls.panels) panel.hidden = panel.dataset.prefPanel !== name;
+  for (const tab of prefEls.tabs) {
+    const selected = tab.dataset.prefTab === name;
+    tab.setAttribute('aria-selected', String(selected));
+    // On a phone the tabs scroll sideways: keep the chosen one in view.
+    if (selected) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  for (const panel of prefEls.panels) {
+    panel.hidden = panel.dataset.prefPanel !== name;
+    if (!panel.hidden) panel.scrollTop = 0;
+  }
 }
 
 function prefList(target, rows) {

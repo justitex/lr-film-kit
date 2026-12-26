@@ -9,7 +9,7 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-    <link rel="stylesheet" href="/styles.css?v=89">
+    <link rel="stylesheet" href="/styles.css?v=92">
   </head>
   <body>
     <header class="topbar">
@@ -1323,6 +1323,7 @@
 
         <section class="pref-panel" data-pref-panel="display" role="tabpanel">
           <p class="sheet-note">只影響這台裝置的瀏覽器，立即生效。</p>
+          <div class="pref-rows">
           <label class="pref-row"><span>縮圖大小</span><input id="pref-thumb-size" type="range" min="100" max="720" step="10"><output id="pref-thumb-size-value"></output></label>
           <label class="pref-row"><span>縮圖畫面</span><select id="pref-thumb-fit"><option value="contain">顯示完整畫面</option><option value="cover">填滿格子</option></select></label>
           <label class="pref-row"><span>縮圖下方顯示檔名與拍攝資訊</span><input id="pref-thumb-info" type="checkbox"></label>
@@ -1334,12 +1335,15 @@
           <label class="pref-row"><span>裁切參考線</span><select id="pref-crop-overlay"></select></label>
           <label class="pref-row"><span>影片預設靜音</span><input id="pref-video-muted" type="checkbox"></label>
           <label class="pref-row"><span>檢視大圖時顯示底片帶</span><input id="pref-viewer-strip" type="checkbox"></label>
+          </div>
         </section>
 
         <section class="pref-panel" data-pref-panel="storage" role="tabpanel" hidden>
           <p class="sheet-note">快取可以隨時重建；超過上限時會先清掉最久沒用的預覽。存在這台主機，所有裝置共用。</p>
+          <div class="pref-rows">
           <label class="pref-row"><span>預覽快取上限（MB）</span><input id="pref-cache-max" type="number" min="256" max="1048576" step="256" inputmode="numeric"></label>
           <label class="pref-row"><span>影片代理快取上限（MB）</span><input id="pref-video-cache-max" type="number" min="256" max="1048576" step="256" inputmode="numeric"></label>
+          </div>
           <button id="pref-storage-save" type="button" class="primary-action">儲存</button>
           <p id="pref-storage-status" class="sheet-note" aria-live="polite"></p>
           <dl id="pref-folders" class="pref-list"></dl>
@@ -1381,6 +1385,6 @@
       </form>
     </dialog>
 
-    <script type="module" src="/app.js?v=113"></script>
+    <script type="module" src="/app.js?v=114"></script>
   </body>
 </html>

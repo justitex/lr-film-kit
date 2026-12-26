@@ -1228,24 +1228,93 @@ dialog.survey-dialog::backdrop { background: #000; }
 
 /* AI 助手 (D-097) */
 
-/* 偏好設定 */
-dialog.preferences-dialog { width: min(calc(100vw - 1.5rem), 40rem); }
-.pref-tabs { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .6rem; }
-.pref-tabs button { padding: .35rem .65rem; font-size: .75rem; border-radius: 999px; }
-.pref-tabs button[aria-selected="true"] { border-color: var(--accent); background: #463522; color: var(--text, inherit); }
-.pref-panel { display: grid; gap: .55rem; }
-.pref-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; font-size: .82rem; }
-.pref-row > span { flex: 1; }
-.pref-row input[type="range"] { flex: 1; max-width: 12rem; }
-.pref-row input[type="number"], .pref-row select { max-width: 12rem; }
-.pref-row output { min-width: 3.5rem; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
-.pref-confirm { justify-content: flex-start; align-items: flex-start; }
-.pref-confirm span { color: var(--muted); font-size: .78rem; line-height: 1.5; }
-.pref-list { display: grid; grid-template-columns: max-content 1fr; gap: .3rem .9rem; margin: 0; font-size: .78rem; }
+/* ---- 一致的頁首、彈出面板與偏好設定（D-101／D-102）---------------------- */
+/* Header: every action the same height and type size, icon button square. */
+.topbar .actions { display: flex; align-items: center; }
+.topbar .actions > button, .topbar .actions .activity > summary {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 2.25rem; padding: 0 .9rem; font-size: .82rem; line-height: 1;
+}
+#open-preferences { width: 2.25rem; padding: 0; font-size: 1.05rem; }
+@media (pointer: coarse) {
+  .topbar .actions > button, .topbar .actions .activity > summary { min-height: 2.6rem; }
+  #open-preferences { width: 2.6rem; }
+}
+@media (max-width: 650px) {
+  .topbar .actions { gap: .4rem; }
+  .topbar .actions > button, .topbar .actions .activity > summary { padding: 0 .7rem; }
+}
+
+/* Pop-up panels never leave the screen. */
+.activity-panel { max-width: calc(100vw - 1.5rem); max-height: calc(100dvh - var(--topbar-height, 4rem) - 1.5rem); overflow-y: auto; overscroll-behavior: contain; }
+.viewer-more-menu { max-width: calc(100vw - 1.5rem); max-height: calc(100dvh - 6rem); overflow-y: auto; }
+@media (max-width: 650px) {
+  .activity-panel { position: fixed; top: calc(var(--topbar-height, 4rem) + .25rem); left: .75rem; right: .75rem; width: auto; }
+}
+
+/* 偏好設定: one fixed size for every tab (no jumping), header and tabs stay put,
+   only the panel scrolls; rows like a settings app on every device. */
+dialog.preferences-dialog {
+  box-sizing: border-box; width: min(calc(100vw - 1.5rem), 42rem); height: min(40rem, calc(100dvh - 1.5rem));
+  max-height: none; padding: 0; overflow: hidden;
+}
+dialog.preferences-dialog > .sheet-form { box-sizing: border-box; display: flex; flex-direction: column; gap: .7rem; height: 100%; min-width: 0; }
+dialog.preferences-dialog .memory-head { flex: none; }
+.pref-tabs {
+  flex: none; display: flex; flex-wrap: nowrap; gap: .35rem; margin: 0 -1.1rem; padding: 0 1.1rem .1rem;
+  overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; scroll-padding-inline: 1.1rem;
+}
+.pref-tabs::-webkit-scrollbar { display: none; }
+.pref-tabs button { flex: none; min-height: 2.25rem; padding: 0 .85rem; border-radius: 999px; font-size: .78rem; white-space: nowrap; }
+.pref-tabs button[aria-selected="true"] { border-color: var(--accent); background: #463522; color: var(--accent); }
+@media (pointer: coarse) { .pref-tabs button { min-height: 2.6rem; } }
+.pref-panel {
+  flex: 1 1 auto; min-height: 0; min-width: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: grid; align-content: start; gap: .6rem; margin: 0 -1.1rem; padding: .1rem 1.1rem 1rem;
+}
+.pref-panel[hidden] { display: none; }
+.pref-panel > * { min-width: 0; }
+.pref-panel .sheet-note { margin: 0; }
+.pref-panel code { overflow-wrap: anywhere; font-size: .92em; }
+.pref-rows { display: grid; }
+.pref-row {
+  display: flex; align-items: center; justify-content: space-between; gap: .9rem;
+  min-height: 2.75rem; padding: .3rem 0; border-bottom: 1px solid var(--line); font-size: .84rem;
+}
+.pref-row:last-child { border-bottom: 0; }
+.pref-row > span { flex: 1; min-width: 0; }
+.pref-row select, .pref-row input[type="number"] {
+  box-sizing: border-box; flex: none; width: 12rem; max-width: 52%; min-height: 2.25rem;
+  border: 1px solid var(--line); border-radius: .55rem; background-color: #29251e; color: var(--ink); font-size: .8rem;
+}
+.pref-row select { padding: .35rem 2.2rem .35rem .65rem; background-position: right .75rem center; }
+.pref-row input[type="number"] { padding: .35rem .65rem; text-align: right; font-variant-numeric: tabular-nums; }
+.pref-row input[type="checkbox"] { flex: none; width: 1.3rem; height: 1.3rem; margin: 0; accent-color: var(--accent); }
+.pref-row input[type="range"] { flex: 1 1 8rem; max-width: 12rem; accent-color: var(--accent); }
+.pref-row output { flex: none; min-width: 3.6rem; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (pointer: coarse) { .pref-row { min-height: 3rem; } .pref-row select, .pref-row input[type="number"] { min-height: 2.6rem; } }
+.pref-confirm { justify-content: flex-start; align-items: flex-start; gap: .6rem; border-bottom: 0; }
+.pref-confirm span { color: var(--muted); font-size: .8rem; line-height: 1.5; }
+.pref-panel > button { justify-self: start; min-width: 11rem; min-height: 2.6rem; }
+.pref-panel > button:disabled { opacity: .5; cursor: not-allowed; }
+.pref-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .45rem 1rem; margin: 0; font-size: .8rem; }
 .pref-list dt { color: var(--muted); }
-.pref-list dd { margin: 0; overflow-wrap: anywhere; }
+.pref-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .pref-list .pref-ok { color: #8fc77b; }
 .pref-list .pref-warn { color: #e0a040; }
-.pref-fieldset { display: grid; gap: .3rem; border: 1px solid var(--line); border-radius: .5rem; padding: .5rem .7rem; font-size: .8rem; }
-.pref-command { display: flex; gap: .5rem; align-items: center; }
-.pref-command code { flex: 1; overflow-x: auto; white-space: nowrap; padding: .35rem .5rem; border-radius: .35rem; background: #26231f; font-size: .72rem; }
+.pref-fieldset { display: grid; gap: .5rem; margin: 0; border: 1px solid var(--line); border-radius: .6rem; padding: .6rem .8rem; font-size: .82rem; }
+.pref-fieldset label { display: flex; align-items: center; gap: .55rem; min-height: 2rem; }
+.pref-fieldset input { accent-color: var(--accent); }
+.pref-command { display: flex; gap: .5rem; align-items: center; min-width: 0; }
+.pref-command code { flex: 1; min-width: 0; overflow-x: auto; overflow-wrap: normal; white-space: nowrap; padding: .5rem .6rem; border-radius: .4rem; background: #26231f; font-size: .74rem; }
+.pref-command button { flex: none; min-height: 2.25rem; padding: 0 .8rem; }
+@media (max-width: 520px) {
+  .pref-list { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+  .pref-list dd { margin-bottom: .5rem; }
+  .pref-panel > button { justify-self: stretch; }
+  .pref-row select, .pref-row input[type="number"] { width: 10rem; }
+}
+/* Dialog close buttons: same size as the header actions. */
+.memory-close { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-height: 2.25rem; padding: 0 .9rem; }
+@media (pointer: coarse) { .memory-close { min-height: 2.6rem; min-width: 3.5rem; } }
+@media (max-width: 650px) { dialog.preferences-dialog { height: calc(100dvh - 1.5rem); } }
