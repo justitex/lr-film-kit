@@ -167,6 +167,7 @@ LR film 只監聽本機 `127.0.0.1`，**不要**在路由器開連接埠，也�
 
 4. 重新啟動後，用手機開上面的 `https://…ts.net/`。第一次會要求設定密碼（至少 6 字元），之後同一台裝置保持登入 30 天。
 5. 忘記密碼：刪除 `$LR_FILM_DATA_ROOT/access-password.json`，重新啟動服務，再重新設定。
+6. 不想要密碼頁：加 `LR_FILM_PASSWORD_GATE=off`。這時只靠 Tailscale 帳號檢查，請一定要設好 `LR_FILM_TAILSCALE_ALLOWED_LOGINS`，只列你自己的帳號。
 
 ### 5-2. 分享連結給沒有 LR film 的人（選用，需要自己的網域）
 
@@ -231,4 +232,5 @@ launchctl kickstart -k gui/$(id -u)/com.lr-film.private
 
 - **畫面顯示「尚未支援這台相機的精準預覽」**：這台相機的 RAW 還沒有相機風格支援，或第 3 步沒找到它的 DCP。
 - **NAS 上的照片沒出現**：先確認 Finder 看得到；再檢查 `LR_FILM_LIBRARY_ROOT` 路徑（資料夾名稱尾端有空白時也要照抄）；設成自動執行的話，參考第 4 步的權限設定。
-- **LR film 會改動我的原始照片嗎？** 不會。原檔只讀取；修圖設定存在 LR film 自己的資料庫，輸出的 JPG 寫到 `LR_FILM_OUTPUT_ROOT`。
+- **LR film 會改動或刪除我的原始照片嗎？** 不會。LR film 沒有任何刪除、搬移、改名或覆寫原始照片的功能；修圖設定存在 LR film 自己的資料庫，輸出的 JPG 寫到 `LR_FILM_OUTPUT_ROOT`。
+  LR film 只會清理自己的快取和暫存，所以資料、快取、輸出、備份、風格收件資料夾都**不能放在照片資料夾裡面**；設錯時服務會拒絕啟動，並告訴你是哪一項。

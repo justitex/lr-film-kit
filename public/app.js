@@ -7496,7 +7496,7 @@ async function loadOperationsStatus() {
   try {
     const health = await requestJson('/api/health');
     const lock = document.querySelector('#lock-app');
-    if (lock) lock.hidden = health.access?.mode !== 'tailscale-serve';
+    if (lock) lock.hidden = health.access?.mode !== 'tailscale-serve' || health.access?.passwordGate === false;
     const backup = health.backup;
     if (!backup?.configured) return warn('AppData 異機備份尚未設定');
     const savedAt = backup.lastSuccessAt

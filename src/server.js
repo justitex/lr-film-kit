@@ -63,6 +63,7 @@ import { StyleInbox } from './style-inbox.js';
 import { MAX_PREVIEW_INPUT_BYTES, renderStylePreview, StylePreviewError } from './style-preview.js';
 import { StyleNotFoundError, StyleStore, styleFromXmp, styleToXmp } from './styles.js';
 import { brandedStatic } from './branding.js';
+import { assertWritableFoldersOutsideLibraries } from './library-guard.js';
 import { applyStyleToRecipe, normalizeStyleAmount } from '../public/style-merge.js';
 import { parseByteRange, pruneVideoCache, VideoProxyManager } from './video-proxy.js';
 import {
@@ -74,6 +75,9 @@ import { VideoExporter } from './video-export-worker.js';
 import { MAX_XMP_IMPORT_BYTES, previewRecipeImport } from './xmp-recipes.js';
 
 const publicRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
+// Originals are read-only; refuse to start if a folder LR film prunes could reach them.
+assertWritableFoldersOutsideLibraries(config);
+
 await mkdir(config.dataRoot, { recursive: true });
 if (config.cacheRoot !== config.dataRoot) {
   // An external cache disk must already be mounted. Stop instead of letting
@@ -974,7 +978,7 @@ async function handle(request, response) {
   }
   // The remote entry always needs the password; the Mac's own 127.0.0.1
   // maintenance entry stays open like before.
-  if (access.mode === 'tailscale-serve' && await passwordGate(request, response, url)) return;
+  if (access.mode === 'tailscale-serve' && config.passwordGate && await passwordGate(request, response, url)) return;
 
   if (request.method === 'GET' && url.pathname === '/api/health') {
     const state = catalog.state;
@@ -993,7 +997,7 @@ async function handle(request, response) {
         similarity: similarityWorker.running,
         autoPick: autoPick.running,
       },
-      access: { mode: access.mode, authenticated: access.authenticated },
+      access: { mode: access.mode, authenticated: access.authenticated, passwordGate: config.passwordGate },
       recovery: { libraryReconnectCheckSeconds: 60 },
       backup: await withTimeout(appDataBackupHealth(config.dataRoot, { configured: Boolean(config.backupRoot) }), 2500, '備份狀態')
         .catch((error) => ({ configured: Boolean(config.backupRoot), state: 'unknown', error: error.message })),

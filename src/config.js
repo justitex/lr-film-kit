@@ -67,6 +67,9 @@ export const config = Object.freeze({
   sharePort: Number.parseInt(process.env.LR_FILM_SHARE_PORT ?? '0', 10) || 0,
   shareBaseUrl: (process.env.LR_FILM_SHARE_BASE_URL ?? '').trim().replace(/\/+$/u, ''),
   tailscaleHostname: process.env.LR_FILM_TAILSCALE_HOSTNAME?.trim() ?? '',
+  // Password page in front of Tailscale Serve visitors (on by default). With it off,
+  // the Tailscale identity check (and LR_FILM_TAILSCALE_ALLOWED_LOGINS) still applies.
+  passwordGate: !['off', '0', 'false', 'no'].includes(String(process.env.LR_FILM_PASSWORD_GATE ?? 'on').trim().toLowerCase()),
   tailscaleAllowedLogins: commaSeparatedValues(process.env.LR_FILM_TAILSCALE_ALLOWED_LOGINS),
   maxCatalogFiles: positiveInteger(process.env.LR_FILM_SCAN_BATCH_FILES, 5000),
   maxScanDepth: positiveInteger(process.env.LR_FILM_MAX_DEPTH, 8),
