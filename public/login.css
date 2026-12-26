@@ -1,0 +1,11 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: #000; color: #f3eee6; }
+body { display: grid; place-items: center; padding: max(1.5rem, env(safe-area-inset-top)) 1rem max(1.5rem, env(safe-area-inset-bottom)); font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif; }
+main { display: grid; gap: 2rem; justify-items: center; width: min(100%, 20rem); }
+h1 { margin: 0; font-family: Georgia, serif; font-size: 2rem; font-weight: 500; letter-spacing: -.03em; }
+form { display: grid; gap: .75rem; width: 100%; }
+input { width: 100%; border: 1px solid #3a3a3a; border-radius: .7rem; background: #111; color: #f3eee6; padding: .85rem 1rem; font: inherit; font-size: 1rem; }
+input:focus { border-color: #d9a75f; outline: none; }
+button { border: 1px solid #d9a75f; border-radius: 999px; background: #d9a75f; color: #111; padding: .8rem 1rem; font: inherit; font-weight: 650; cursor: pointer; }
+.message { margin: 0; color: #ffb36b; font-size: .85rem; text-align: center; }

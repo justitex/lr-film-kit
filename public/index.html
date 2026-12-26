@@ -1,0 +1,1309 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#15130f">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>LR film</title>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+    <link rel="stylesheet" href="/styles.css?v=88">
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>LR film</h1>
+      <div class="actions">
+        <button id="toggle-hints" type="button" aria-pressed="false" title="顯示／隱藏操作說明">說明</button>
+        <button id="open-shortcuts" class="hint-only" type="button" title="手勢與快捷鍵（?）">手勢與快捷鍵</button>
+        <details id="activity" class="activity">
+          <summary id="activity-button" title="背景工作">工作 <span id="activity-count" class="activity-count" hidden></span></summary>
+          <div id="activity-panel" class="activity-panel" role="status" aria-live="polite"></div>
+        </details>
+        <button id="refresh" type="button">重新掃描</button>
+        <button id="lock-app" type="button" hidden title="登出並回到密碼頁">鎖定</button>
+      </div>
+      <div class="topbar-alerts">
+        <span id="sync-status" class="status" role="status" aria-live="polite"></span>
+        <span id="status" class="status" role="status" aria-live="polite"></span>
+        <span id="operations-status" class="status" role="status" aria-live="polite"></span>
+      </div>
+    </header>
+
+    <main>
+      <div id="top-stack" class="top-stack">
+      <div id="filter-dock" class="filter-dock">
+        <button id="expand-library" class="dock-tile" type="button" aria-controls="library-panel" aria-expanded="true">
+          <span>相片目錄</span><small id="library-line1"></small><small id="library-line2"></small>
+        </button>
+        <button id="expand-time" class="dock-tile" type="button" aria-controls="time-slice-controls" aria-expanded="true">
+          <span>時段</span><small id="time-line1"></small><small id="time-line2"></small>
+        </button>
+        <button id="toggle-selection" class="dock-tile dock-select" type="button" aria-controls="batch-toolbar" aria-expanded="false">
+          <span>多選</span><small id="select-line1"></small><small id="select-line2"></small>
+        </button>
+        <button id="auto-pick-dock" class="dock-tile dock-auto-pick" type="button" disabled title="由 Mac 依對焦、曝光、構圖與連拍推薦照片">
+          <span>自動精選</span><small id="auto-pick-dock-line">先選資料夾</small>
+        </button>
+        <button id="memory-dock" class="dock-tile dock-memory" type="button" disabled aria-label="隨機回憶" title="隨機回憶：從整個圖庫隨機挑一天（或目前資料夾）抽 1–6 張，排成拼貼分享">
+          <span aria-hidden="true">🎲</span>
+        </button>
+      </div>
+        <div id="auto-pick-banner" class="auto-pick-banner" hidden>
+          <span id="auto-pick-banner-text"></span>
+          <label class="auto-pick-sort">排序
+            <select id="auto-pick-sort" aria-label="精選排序">
+              <option value="score">分數</option>
+              <option value="time">拍攝時間</option>
+              <option value="segment">分段（各段依分數）</option>
+              <option value="focal">焦段（廣角到望遠）</option>
+            </select>
+          </label>
+          <button id="auto-pick-mark" type="button">全部標為精選…</button>
+          <button id="auto-pick-adjust" type="button">調整</button>
+          <button id="auto-pick-exit" type="button">結束</button>
+        </div>
+        <section id="batch-toolbar" class="batch-toolbar" aria-label="多選" hidden>
+          <button id="end-selection" class="end-selection" type="button" title="結束多選">結束</button>
+          <span id="selection-count"></span>
+          <button id="select-all" type="button" disabled title="選取目前已載入的全部項目（一次最多 200 項）">全選</button>
+          <button id="clear-selection" type="button" title="清除選取">清除</button>
+          <button id="open-batch-drawer" class="primary-action batch-drawer-open" type="button" aria-controls="batch-drawer" aria-expanded="false">操作 ▸</button>
+        </section>
+        <div id="batch-drawer-scrim" class="batch-drawer-scrim" hidden></div>
+        <aside id="batch-drawer" class="batch-drawer" aria-label="多選操作" hidden>
+          <header class="batch-drawer-head">
+            <strong>多選操作</strong>
+            <span id="batch-drawer-count"></span>
+            <button id="close-batch-drawer" type="button">關閉</button>
+          </header>
+          <section class="batch-drawer-group">
+            <h3>分享與輸出</h3>
+            <button id="share-batch-iphone" class="share-action" type="button" disabled title="一次最多 50 張；未編修的 RAW 用相機風格">分享到相簿</button>
+            <button id="collage-selection" class="share-action" type="button" disabled title="用選取的 1–6 張照片做拼貼（照選取順序）">做拼貼</button>
+            <button id="share-link-selection" class="share-action" type="button" disabled title="把選取的照片做成秘密連結，給沒有 LR film 的人看與下載">分享連結</button>
+          </section>
+          <section class="batch-drawer-group">
+            <h3>標記</h3>
+            <div id="batch-actions" class="batch-actions">
+            <label>
+              <span>旗幟</span>
+              <select id="batch-flag">
+                <option value="">不變更</option>
+                <option value="pick">精選</option>
+                <option value="none">無旗幟</option>
+                <option value="reject">淘汰候選</option>
+              </select>
+            </label>
+            <label>
+              <span>星等</span>
+              <select id="batch-rating">
+                <option value="">不變更</option>
+                <option value="0">未評分</option>
+                <option value="1">1 星</option>
+                <option value="2">2 星</option>
+                <option value="3">3 星</option>
+                <option value="4">4 星</option>
+                <option value="5">5 星</option>
+              </select>
+            </label>
+            <label>
+              <span>顏色</span>
+              <select id="batch-color">
+                <option value="">不變更</option>
+                <option value="none">無顏色</option>
+                <option value="red">紅色</option>
+                <option value="yellow">黃色</option>
+                <option value="green">綠色</option>
+                <option value="blue">藍色</option>
+                <option value="purple">紫色</option>
+              </select>
+            </label>
+            </div>
+            <button id="apply-batch" type="button">套用標記</button>
+          </section>
+          <section class="batch-drawer-group">
+            <h3>風格與設定</h3>
+            <div class="batch-actions">
+            <label>
+              <span>風格</span>
+              <select id="batch-style">
+                <option value="">選擇風格</option>
+              </select>
+            </label>
+            <label>
+              <span>強度</span>
+              <select id="batch-style-amount">
+                <option value="100" selected>100%</option>
+                <option value="90">90%</option>
+                <option value="80">80%</option>
+                <option value="70">70%</option>
+                <option value="60">60%</option>
+                <option value="50">50%</option>
+                <option value="40">40%</option>
+                <option value="30">30%</option>
+                <option value="20">20%</option>
+                <option value="10">10%</option>
+              </select>
+            </label>
+            </div>
+            <button id="apply-batch-style" type="button" disabled>套用風格</button>
+            <div class="batch-drawer-pair">
+              <button id="copy-batch" type="button" disabled title="選取一張 RAW 後複製它的設定（不含裁切與旋轉）">複製設定</button>
+              <button id="paste-batch" type="button" disabled>貼上設定</button>
+            </div>
+          </section>
+          <section class="batch-drawer-group">
+            <h3>工具</h3>
+            <button id="survey-selection" type="button" disabled title="把選取的 2–8 張並排比較、直接標記">比較</button>
+            <button id="analyze-similar" class="similar-action" type="button" disabled>尋找相似</button>
+            <button id="open-location" type="button" disabled>位置圖釘</button>
+            <button id="open-time-correction" type="button" disabled>校正時間</button>
+            <button id="download-manifest" type="button" disabled>下載資料夾 manifest</button>
+            <button id="create-portability-package" type="button" disabled>建立 Lightroom 可攜包</button>
+          </section>
+          <section class="batch-drawer-group">
+            <button id="discard-batch" class="danger-action" type="button">刪除選取</button>
+          </section>
+        </aside>
+      </div>
+      <div id="library-scrim" class="library-scrim" aria-hidden="true"></div>
+      <button id="library-edge" class="library-edge" type="button" aria-controls="library-panel" aria-expanded="true" aria-label="收合相片目錄" title="收合相片目錄（[）"></button>
+      <section id="library-panel" class="intro" aria-labelledby="library-title">
+        <button id="collapse-library" class="panel-collapse" type="button" aria-label="收合相片目錄" title="收合到左上角">−</button>
+        <div>
+          <p class="eyebrow">NAS LIBRARY</p>
+          <h2 id="library-title">相片目錄</h2>
+          <p id="summary">讀取中…</p>
+          <p class="hint">瀏覽器只收到 JPEG 代理圖，RAW 僅在 Mac／NAS 處理。</p>
+        </div>
+        <div class="library-controls">
+          <div class="search smart-collections">
+            <span>智慧相簿</span>
+            <select id="smart-collection-select" aria-label="智慧相簿">
+              <option value="">（未使用）</option>
+            </select>
+            <div class="smart-collection-actions">
+              <button id="save-smart-collection" type="button" title="把目前的篩選條件存成智慧相簿">存目前篩選…</button>
+              <button id="delete-smart-collection" class="danger-action" type="button" disabled>刪除</button>
+            </div>
+          </div>
+          <label class="search">
+            <span>分類</span>
+            <select id="workflow-filter">
+              <option value="">全部分類</option>
+            </select>
+          </label>
+          <details id="folder-panel" class="folder-panel" open>
+            <summary>
+              <span>資料夾</span>
+              <span id="folder-panel-current" class="folder-panel-current">全部資料夾</span>
+            </summary>
+            <label class="folder-subfolders">
+              <input id="include-subfolders" type="checkbox" checked>
+              顯示子資料夾中的相片
+            </label>
+            <div id="folder-tree" class="folder-tree" role="tree" aria-label="資料夾"></div>
+          </details>
+          <button id="auto-pick-open" class="auto-pick-open" type="button" disabled title="先選一個資料夾；由 Mac 依對焦、曝光、構圖與連拍推薦照片">自動精選…</button>
+          <label class="search">
+            <span>格式</span>
+            <select id="format-filter">
+              <option value="">全部格式</option>
+            </select>
+          </label>
+          <label class="search">
+            <span>相機</span>
+            <select id="camera-filter">
+              <option value="">全部相機</option>
+            </select>
+          </label>
+          <label class="search">
+            <span>等效焦段</span>
+            <select id="focal-filter" title="依 35mm 等效焦段分類（EXIF FocalLengthIn35mmFormat）；沒有等效值的檔案用記錄焦段">
+              <option value="">全部焦段</option>
+            </select>
+          </label>
+          <label class="search">
+            <span>編修狀態</span>
+            <select id="edit-state-filter">
+              <option value="">全部編修狀態</option>
+              <option value="unedited">未編輯</option>
+              <option value="edited">已編輯</option>
+            </select>
+          </label>
+          <label class="search">
+            <span>排序</span>
+            <select id="library-sort" title="排序不算篩選，「清除篩選」不會改它">
+              <option value="">資料夾，新到舊（預設）</option>
+              <option value="time-desc">拍攝時間：新到舊</option>
+              <option value="time-asc">拍攝時間：舊到新</option>
+              <option value="rating">星等：高到低</option>
+              <option value="name">檔名</option>
+            </select>
+          </label>
+          <label class="search">
+            <span>旗幟</span>
+            <select id="flag-filter">
+              <option value="">全部旗幟</option>
+              <option value="pick">精選</option>
+              <option value="reject">淘汰候選</option>
+              <option value="quarantined">已刪除（隔離中）</option>
+            </select>
+          </label>
+          <label class="search">
+            <span>星等</span>
+            <select id="rating-filter">
+              <option value="">全部星等</option>
+              <option value="5">5 星</option>
+              <option value="4">4 星以上</option>
+              <option value="3">3 星以上</option>
+              <option value="2">2 星以上</option>
+              <option value="1">1 星以上</option>
+            </select>
+          </label>
+          <label class="search">
+            <span>顏色</span>
+            <select id="color-filter">
+              <option value="">全部顏色</option>
+              <option value="red">紅色</option>
+              <option value="yellow">黃色</option>
+              <option value="green">綠色</option>
+              <option value="blue">藍色</option>
+              <option value="purple">紫色</option>
+            </select>
+          </label>
+          <label class="search">
+            <span>搜尋</span>
+            <input id="filter" type="search" placeholder="檔名或資料夾" autocomplete="off">
+          </label>
+        </div>
+        <button id="library-done" class="library-done primary-action" type="button">看照片</button>
+      </section>
+
+      <nav id="library-path" class="library-path" aria-label="目前照片範圍">全部照片</nav>
+
+      <section id="time-slice-controls" class="time-slice-controls" aria-label="時間切片" hidden>
+        <button id="collapse-time" class="panel-collapse" type="button" aria-label="收合時間間隔" title="收合到左上角">−</button>
+        <label class="search">
+          <span>時間間隔</span>
+          <select id="time-slice-interval">
+            <option value="240">4 小時</option>
+            <option value="60" selected>1 小時</option>
+            <option value="15">15 分鐘</option>
+          </select>
+        </label>
+        <div class="search slice-picker">
+          <span>拍攝時段 <small class="hint">（可複選）</small></span>
+          <div id="time-slice" class="slice-chips" role="group" aria-label="拍攝時段，可複選"></div>
+        </div>
+        <div class="interval-cache-actions">
+          <button id="cache-interval" type="button">暫存此區間</button>
+          <button id="cancel-cache-interval" type="button" hidden>暫停暫存</button>
+          <button id="clear-interval-cache" type="button">清除大圖暫存</button>
+          <span id="interval-cache-status" role="status" aria-live="polite"></span>
+          <span class="hint">選取 15 分鐘時段後，可暫存最多 250 張大圖到此裝置。</span>
+        </div>
+      </section>
+
+      <div id="notice" class="notice" hidden></div>
+      <section id="similar-review-panel" class="similar-review-panel" aria-labelledby="similar-review-title" hidden>
+        <div class="similar-review-heading">
+          <div>
+            <strong id="similar-review-title">相似照片</strong>
+            <span id="similar-review-status" role="status" aria-live="polite"></span>
+          </div>
+          <div class="similar-review-controls">
+            <button id="pause-similar-review" type="button" hidden>暫停</button>
+            <button id="resume-similar-review" type="button" hidden>繼續</button>
+            <button id="cancel-similar-review" type="button" hidden>取消</button>
+            <button id="close-similar-review" type="button">關閉</button>
+          </div>
+        </div>
+        <p id="similar-review-note" class="similar-review-note hint"></p>
+        <div id="similar-review-groups" class="similar-review-groups"></div>
+      </section>
+      <section id="iphone-batch-panel" class="location-panel iphone-batch-panel" aria-labelledby="iphone-batch-title" hidden>
+        <div class="location-heading">
+          <div>
+            <strong id="iphone-batch-title">分享到 iPhone 相簿</strong>
+            <span id="iphone-batch-progress"></span>
+          </div>
+          <button id="close-iphone-batch" type="button">關閉</button>
+        </div>
+        <progress id="iphone-batch-bar" max="1" value="0"></progress>
+        <p class="hint">長邊 2560px、JPEG 品質 85、內嵌 EXIF。手機：完成後按「存到照片」，在分享表選「儲存影像」即可一次存入。電腦：按「下載 JPEG」（多張會打包成一個 zip）。相同照片未改動時會重用既有成品。</p>
+        <ul id="iphone-batch-skipped" class="iphone-batch-skipped"></ul>
+        <div class="iphone-batch-actions">
+          <button id="retry-iphone-batch" type="button" hidden>重試失敗項目</button>
+          <button id="download-iphone-batch" type="button" disabled>下載 JPEG</button>
+          <button id="save-iphone-batch" class="primary" type="button" disabled>存到照片</button>
+        </div>
+      </section>
+      <section id="location-panel" class="location-panel" aria-labelledby="location-title" hidden>
+        <div class="location-heading">
+          <div>
+            <strong id="location-title">批次位置圖釘</strong>
+            <span id="location-existing"></span>
+          </div>
+          <button id="close-location" type="button">關閉</button>
+        </div>
+        <p class="hint">位置只保存於 LR film 中央資料庫，不寫入 NAS 原始檔。預設會跳過已有來源 GPS 或位置註記的項目。</p>
+        <div class="location-fields">
+          <label>
+            <span>名稱</span>
+            <input id="location-name" type="text" maxlength="80" placeholder="例如：大安區／大安森林公園站">
+          </label>
+          <label>
+            <span>精度</span>
+            <select id="location-precision">
+              <option value="district">行政區</option>
+              <option value="station">捷運站</option>
+            </select>
+          </label>
+          <label>
+            <span>緯度</span>
+            <input id="location-latitude" type="number" min="-90" max="90" step="0.000001" inputmode="decimal" placeholder="25.033200">
+          </label>
+          <label>
+            <span>經度</span>
+            <input id="location-longitude" type="number" min="-180" max="180" step="0.000001" inputmode="decimal" placeholder="121.535600">
+          </label>
+        </div>
+        <label class="location-overwrite">
+          <input id="location-overwrite" type="checkbox">
+          <span>明確覆寫已有 GPS／位置註記</span>
+        </label>
+        <button id="apply-location" class="primary-action" type="button">套用至所選項目</button>
+      </section>
+      <section id="time-panel" class="location-panel time-panel" aria-labelledby="time-title" hidden>
+        <div class="location-heading">
+          <div>
+            <strong id="time-title">校正拍攝時間</strong>
+            <span id="time-reference">讀取參考照片…</span>
+          </div>
+          <button id="close-time" type="button">關閉</button>
+        </div>
+        <figure class="time-reference-image">
+          <div id="time-reference-frame" class="time-reference-frame" title="點一下放大或縮回，放大後可拖曳查看手機時鐘">
+            <img id="time-reference-img" alt="參考照片" hidden>
+          </div>
+          <figcaption>點照片放大，看清楚照片裡手機的時間</figcaption>
+        </figure>
+        <p class="hint">用參考照片的相機機型分辨要校正哪一台；只保存在 LR film，不改 RAW 原檔。排序、時間分段與相似分組改用校正後時間，輸出的 JPEG 也寫入校正後時間。同一張再校正會取代舊值，不會累加。</p>
+        <fieldset class="time-choice">
+          <legend>差值</legend>
+          <label><input type="radio" name="time-mode" value="phone" checked> 照片裡手機顯示的時間</label>
+          <input id="time-phone" type="datetime-local" step="1" aria-label="照片裡手機顯示的時間">
+          <label><input type="radio" name="time-mode" value="offset"> 直接輸入差值</label>
+          <input id="time-offset" type="text" inputmode="text" autocomplete="off" spellcheck="false" placeholder="+0:03:12（相機慢 3 分 12 秒）" aria-label="差值，正數表示往後調">
+        </fieldset>
+        <fieldset class="time-choice">
+          <legend>範圍</legend>
+          <label><input type="radio" name="time-scope" value="folder" checked> 參考照片所在資料夾的同機型照片</label>
+          <label><input type="radio" name="time-scope" value="selection"> 只套用所選的同機型照片</label>
+        </fieldset>
+        <p id="time-preview" class="time-preview" aria-live="polite"></p>
+        <div class="time-actions">
+          <button id="preview-time" type="button">預覽</button>
+          <button id="apply-time" class="primary-action" type="button" disabled>套用校正</button>
+        </div>
+        <div id="time-batches" class="time-batches"></div>
+      </section>
+      <section id="portability-panel" class="portability-panel" hidden>
+        <div>
+          <strong>Lightroom 可攜包</strong>
+          <span id="portability-status"></span>
+        </div>
+        <div id="portability-jobs" class="portability-jobs"></div>
+      </section>
+      <section id="gallery" class="gallery fit-contain" aria-label="相片"></section>
+      <section class="grid-toolbar" aria-label="縮圖檢視">
+        <button id="toggle-sidebar" class="grid-sidebar-toggle" type="button" aria-pressed="false" title="隱藏／顯示左側欄（[）">側欄</button>
+        <div class="grid-size">
+          <button id="thumb-smaller" type="button" aria-label="縮小縮圖（-）">−</button>
+          <input id="thumb-size" type="range" min="100" max="720" step="10" value="220" aria-label="縮圖大小">
+          <button id="thumb-larger" type="button" aria-label="放大縮圖（=）">＋</button>
+        </div>
+        <div class="segmented" role="group" aria-label="縮圖顯示方式">
+          <button id="thumb-fit-contain" type="button" aria-pressed="true" title="顯示完整畫面">完整</button>
+          <button id="thumb-fit-cover" type="button" aria-pressed="false" title="裁切填滿格子">填滿</button>
+        </div>
+        <button id="thumb-info" type="button" aria-pressed="true" title="顯示檔名與拍攝資訊（I）">資訊</button>
+      </section>
+      <div class="load-more-wrap"><button id="load-more" type="button" hidden>載入更多</button></div>
+      <p id="empty" class="empty" hidden>這個目錄目前沒有找到支援的相片。</p>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    <div id="undo-toast" class="undo-toast" role="status" hidden>
+      <span id="undo-toast-message"></span>
+      <button id="undo-toast-action" type="button">復原</button>
+    </div>
+    <dialog id="viewer">
+      <div class="viewer-bar">
+        <div>
+          <strong id="viewer-title"></strong>
+          <span id="viewer-folder"></span>
+          <span id="viewer-edit-state"></span>
+        </div>
+        <div class="viewer-bar-actions">
+          <button id="undo-step" type="button" disabled title="復原上一個調整（⌘Z／Ctrl+Z）；只改未儲存的草稿" aria-label="復原上一個調整">↶<span class="wide-label"> 復原</span></button>
+          <button id="save-recipe" class="save-recipe" type="button" title="儲存配方（建立新版本）">儲存</button>
+          <button id="toggle-editor" type="button" aria-expanded="false">編修</button>
+          <details id="viewer-more" class="viewer-more">
+            <summary aria-label="更多動作" title="更多動作">⋯</summary>
+            <div class="viewer-more-menu" role="menu">
+              <button id="discard-photo" class="danger-action" type="button" role="menuitem" title="移到隔離區（Delete 鍵）">刪除</button>
+              <button id="show-quarantine" type="button" role="menuitem">查看已刪除（30 天內可復原）</button>
+              <button id="viewer-time-correction" type="button" role="menuitem">以這張校正相機時間…</button>
+            </div>
+          </details>
+          <button id="close-viewer" type="button" aria-label="關閉預覽">關閉</button>
+        </div>
+      </div>
+      <div class="viewer-body">
+        <aside class="viewer-library" aria-label="目前圖庫範圍">
+          <div class="viewer-library-heading">
+            <span class="eyebrow">LIBRARY</span>
+            <strong>目前範圍</strong>
+            <span id="viewer-scope"></span>
+          </div>
+          <div id="viewer-filmstrip" class="viewer-filmstrip"></div>
+        </aside>
+        <div id="viewer-stage" class="viewer-stage">
+          <button id="previous" class="nav previous" type="button" aria-label="上一張">‹</button>
+          <div id="crop-viewport" class="crop-viewport">
+            <div id="crop-frame" class="crop-frame">
+              <img id="viewer-image" alt="">
+              <canvas id="viewer-canvas" hidden></canvas>
+            </div>
+          </div>
+          <div id="crop-overlay" class="crop-overlay" hidden>
+            <div id="crop-box" class="crop-box">
+              <svg id="crop-guides" class="crop-guides" aria-hidden="true"></svg>
+              <span class="crop-handle" data-handle="nw"></span>
+              <span class="crop-handle" data-handle="n"></span>
+              <span class="crop-handle" data-handle="ne"></span>
+              <span class="crop-handle" data-handle="e"></span>
+              <span class="crop-handle" data-handle="se"></span>
+              <span class="crop-handle" data-handle="s"></span>
+              <span class="crop-handle" data-handle="sw"></span>
+              <span class="crop-handle" data-handle="w"></span>
+              <output id="crop-badge" class="crop-badge" hidden></output>
+            </div>
+            <svg class="straighten-line-layer" aria-hidden="true"><line id="straighten-line" hidden></line></svg>
+          </div>
+          <output id="compare-badge" class="compare-badge" hidden>原圖</output>
+          <div id="split-divider" class="split-divider" hidden aria-hidden="true">
+            <span class="split-label split-before">編修前</span>
+            <span class="split-handle"></span>
+            <span class="split-label split-after">編修後</span>
+          </div>
+          <section id="histogram-panel" class="histogram-panel" hidden aria-label="直方圖">
+            <canvas id="histogram-canvas" width="256" height="96"></canvas>
+            <div class="histogram-footer">
+              <span id="histogram-stats"></span>
+              <button id="clipping-toggle" type="button" aria-pressed="false" title="標示過曝（紅）與死黑（藍）（J）">剪裁警示</button>
+            </div>
+          </section>
+          <div class="stage-tools" role="toolbar" aria-label="檢視工具">
+            <button id="compare-toggle" class="stage-tool" type="button" aria-pressed="false" title="切換編修前／編修後（\）">編修前</button>
+            <button id="split-toggle" class="stage-tool" type="button" aria-pressed="false" title="左右分割比較（Y）">分割</button>
+            <button id="histogram-toggle" class="stage-tool" type="button" aria-pressed="false" title="直方圖（H）">直方圖</button>
+            <button id="canvas-toggle" class="stage-tool canvas-tool" type="button" aria-pressed="false" title="全畫布：收起兩側面板（F）">全畫布</button>
+            <button id="strip-toggle" class="stage-tool strip-tool" type="button" aria-pressed="true" title="顯示／收起下方底片帶（B）">底片帶</button>
+            <button id="zoom-reset" class="stage-tool" type="button" hidden>100%</button>
+          </div>
+          <section id="detail-panel" class="detail-panel" hidden aria-label="100% 細節預覽">
+            <div class="detail-panel-heading">
+              <strong>100% 細節</strong>
+              <span id="detail-panel-state">降噪後</span>
+              <button id="detail-close" type="button" aria-label="關閉 100% 預覽">×</button>
+            </div>
+            <div class="detail-image-wrap">
+              <img id="detail-after" alt="套用降噪的 100% 裁切">
+              <img id="detail-before" alt="未降噪的 100% 裁切" hidden>
+            </div>
+            <button id="detail-compare" type="button">按住看降噪前</button>
+          </section>
+          <div id="crop-toolbar" class="crop-toolbar" hidden>
+            <button id="crop-cancel" type="button">取消</button>
+            <label class="crop-toolbar-angle">
+              <span>角度 <output id="crop-toolbar-angle-value">0.00°</output></span>
+              <input id="crop-toolbar-angle" type="range" min="-45" max="45" step="0.01" value="0" aria-label="拉直角度">
+            </label>
+            <button id="crop-toolbar-orientation" type="button" aria-label="切換直式／橫式">⇄</button>
+            <button id="crop-toolbar-reset" type="button">重設</button>
+            <button id="crop-done" class="primary" type="button">完成</button>
+          </div>
+          <video id="viewer-video" controls playsinline preload="metadata" hidden></video>
+          <p id="video-status" class="video-status" hidden aria-live="polite"></p>
+          <button id="next" class="nav next" type="button" aria-label="下一張">›</button>
+          <output id="viewer-position" class="viewer-position" aria-live="polite"></output>
+          <section class="mobile-marker-dock" aria-label="快速挑片標記">
+            <div class="mobile-flag-actions">
+              <button type="button" data-marker-field="flag" data-marker-value="pick" aria-label="精選">↑</button>
+              <button type="button" data-marker-field="flag" data-marker-value="none" aria-label="無旗幟">—</button>
+              <button type="button" data-marker-field="flag" data-marker-value="reject" aria-label="淘汰候選">×</button>
+            </div>
+            <div class="mobile-rating-actions" aria-label="星等">
+              <button type="button" data-marker-field="rating" data-marker-value="0" aria-label="清除星等">○</button>
+              <button type="button" data-marker-field="rating" data-marker-value="1" aria-label="一星">★</button>
+              <button type="button" data-marker-field="rating" data-marker-value="2" aria-label="二星">★</button>
+              <button type="button" data-marker-field="rating" data-marker-value="3" aria-label="三星">★</button>
+              <button type="button" data-marker-field="rating" data-marker-value="4" aria-label="四星">★</button>
+              <button type="button" data-marker-field="rating" data-marker-value="5" aria-label="五星">★</button>
+            </div>
+            <div class="mobile-color-actions" aria-label="顏色標記">
+              <button type="button" data-marker-field="color" data-marker-value="none" aria-label="無顏色">×</button>
+              <button type="button" data-marker-field="color" data-marker-value="red" aria-label="紅色"></button>
+              <button type="button" data-marker-field="color" data-marker-value="yellow" aria-label="黃色"></button>
+              <button type="button" data-marker-field="color" data-marker-value="green" aria-label="綠色"></button>
+              <button type="button" data-marker-field="color" data-marker-value="blue" aria-label="藍色"></button>
+              <button type="button" data-marker-field="color" data-marker-value="purple" aria-label="紫色"></button>
+            </div>
+          </section>
+        </div>
+        <aside id="editor" class="editor" aria-label="非破壞配方">
+          <div class="editor-heading">
+            <div>
+              <span class="eyebrow">LIVE PROXY</span>
+              <strong id="editor-title">非破壞配方</strong>
+            </div>
+            <span id="recipe-revision" class="revision">尚未儲存</span>
+          </div>
+          <button id="editor-size" class="editor-size" type="button" aria-pressed="false" aria-label="展開編修面板" title="點一下或上下拖曳：切換編修面板高度"><span></span></button>
+          <div class="editor-tabs" role="tablist" aria-label="右側面板">
+            <button id="show-edit-panel" class="active" type="button" role="tab" aria-selected="true">編輯</button>
+            <button id="show-info-panel" type="button" role="tab" aria-selected="false">資訊</button>
+          </div>
+          <section class="marker-panel" aria-labelledby="marker-title">
+            <div class="marker-heading">
+              <strong id="marker-title">挑片標記</strong>
+              <span id="marker-state">未標記</span>
+            </div>
+            <div class="flag-actions" aria-label="旗幟">
+              <button type="button" data-marker-field="flag" data-marker-value="pick">↑ 精選</button>
+              <button type="button" data-marker-field="flag" data-marker-value="none">— 無旗幟</button>
+              <button type="button" data-marker-field="flag" data-marker-value="reject">× 淘汰候選</button>
+            </div>
+            <div class="rating-actions" aria-label="星等">
+              <button type="button" data-marker-field="rating" data-marker-value="0" aria-label="清除星等">○</button>
+              <button type="button" data-marker-field="rating" data-marker-value="1" aria-label="一星">★</button>
+              <button type="button" data-marker-field="rating" data-marker-value="2" aria-label="二星">★</button>
+              <button type="button" data-marker-field="rating" data-marker-value="3" aria-label="三星">★</button>
+              <button type="button" data-marker-field="rating" data-marker-value="4" aria-label="四星">★</button>
+              <button type="button" data-marker-field="rating" data-marker-value="5" aria-label="五星">★</button>
+            </div>
+            <div class="color-actions" aria-label="顏色標記">
+              <button type="button" data-marker-field="color" data-marker-value="none" aria-label="無顏色">×</button>
+              <button type="button" data-marker-field="color" data-marker-value="red" aria-label="紅色"></button>
+              <button type="button" data-marker-field="color" data-marker-value="yellow" aria-label="黃色"></button>
+              <button type="button" data-marker-field="color" data-marker-value="green" aria-label="綠色"></button>
+              <button type="button" data-marker-field="color" data-marker-value="blue" aria-label="藍色"></button>
+              <button type="button" data-marker-field="color" data-marker-value="purple" aria-label="紫色"></button>
+            </div>
+            <div id="reject-review-actions" class="reject-review-actions" hidden>
+              <span id="reject-review-status"></span>
+              <div>
+                <button id="confirm-quarantine" type="button">再次確認，隔離 30 天</button>
+                <button id="restore-reject" type="button">取消淘汰</button>
+              </div>
+              <small class="hint">只記錄可逆隔離狀態，不會從 NAS 搬移或刪除原檔。</small>
+            </div>
+            <button id="download-xmp" class="marker-download" type="button">下載這張照片的 XMP</button>
+            <div id="marker-conflicts" class="marker-conflicts" hidden></div>
+          </section>
+          <nav class="mobile-tool-tabs" aria-label="編修工具">
+            <button type="button" class="mobile-info-chip" data-mobile-info aria-pressed="false">資訊</button>
+            <button type="button" data-mobile-tool="style">風格</button>
+            <button type="button" data-mobile-tool="geometry">裁切</button>
+            <button type="button" data-mobile-tool="wb">白平衡</button>
+            <button type="button" data-mobile-tool="light">光線</button>
+            <button type="button" data-mobile-tool="color">色彩</button>
+            <button type="button" data-mobile-tool="hsl">HSL</button>
+            <button type="button" data-mobile-tool="grade">分級</button>
+            <button type="button" data-mobile-tool="detail">細節</button>
+            <button type="button" data-mobile-tool="lens">鏡頭</button>
+            <button type="button" data-mobile-tool="output">輸出</button>
+          </nav>
+          <details class="tool-group style-tools" data-tool="style" open>
+            <summary>風格</summary>
+            <div class="style-inbox-row">
+              <span id="style-inbox-summary">讀取中…</span>
+              <button id="refresh-styles" type="button" title="重新掃描 Film Lab 收件夾">重新整理</button>
+            </div>
+            <div id="style-list" class="style-list" role="list" aria-label="風格"></div>
+            <label id="style-amount-row" class="control style-amount" hidden>
+              <span>風格強度<output id="style-amount-value">100%</output></span>
+              <input id="style-amount" type="range" min="0" max="100" step="5" value="100" title="0% 等於原本設定，100% 為完整風格；按兩下回到 100%">
+            </label>
+            <select id="style-select" aria-label="風格" hidden>
+              <option value="">風格庫（尚無風格）</option>
+            </select>
+            <button id="apply-style" type="button" hidden disabled>套用風格</button>
+            <p id="style-detail" class="style-detail" aria-live="polite"></p>
+            <div class="style-library-tools">
+              <button id="save-style" type="button" disabled title="把目前的相機風格、光線、白平衡與 HSL 存成風格（不含裁切、鏡頭與細節）">存為風格…</button>
+              <button id="import-style-xmp" type="button" title="從 Lightroom 或 Film Lab 的 XMP 預設檔建立風格">匯入 XMP…</button>
+              <button id="export-style-xmp" type="button" disabled title="把選取的風格存成 XMP 檔，可以傳給朋友匯入他的 LR film">匯出 XMP</button>
+              <button id="rename-style" type="button" disabled>重新命名</button>
+              <button id="delete-style" class="danger-action" type="button" disabled>刪除</button>
+            </div>
+            <input id="style-xmp-file" type="file" accept=".xmp,application/rdf+xml,application/xml,text/xml" hidden>
+            <p class="hint style-hint">Film Lab 產生的風格會自動出現在這裡，不必選檔案。點一下風格會載入設定，換另一個風格會取代而不疊加；點「無風格」可回到套用前的設定作比較。按上方「儲存」才生效；裁切、鏡頭、細節與磨皮保持原樣。</p>
+          </details>
+          <details class="tool-group geometry-tools" data-tool="geometry" open>
+            <summary>裁切與拉直</summary>
+            <button id="toggle-crop-mode" class="crop-mode-button" type="button" aria-pressed="false">
+              <span>裁切疊加</span><kbd>R</kbd>
+            </button>
+            <div class="crop-aspect-row">
+              <label class="control select-control">
+                <span>長寬比</span>
+                <select id="recipe-crop-aspect">
+                  <option value="original">原始比例</option>
+                  <option value="free">自由</option>
+                  <option value="custom">自訂（鎖定目前比例）</option>
+                  <option value="1:1">1 × 1</option>
+                  <option value="5:4">4 × 5 / 8 × 10</option>
+                  <option value="7:5">5 × 7</option>
+                  <option value="3:2">2 × 3 / 4 × 6</option>
+                  <option value="4:3">3 × 4</option>
+                  <option value="16:10">16 × 10</option>
+                  <option value="16:9">16 × 9</option>
+                </select>
+              </label>
+              <button id="crop-lock" class="icon-toggle" type="button" aria-pressed="true" title="鎖定長寬比（A）">鎖</button>
+              <button id="crop-orientation" class="icon-toggle" type="button" title="切換直式／橫式（X）">⇄</button>
+            </div>
+            <label class="control select-control">
+              <span>參考線 <kbd>O</kbd></span>
+              <select id="crop-overlay-mode">
+                <option value="thirds">三分法</option>
+                <option value="grid">網格</option>
+                <option value="golden-ratio">黃金比例</option>
+                <option value="golden-spiral">黃金螺旋</option>
+                <option value="diagonal">對角線</option>
+                <option value="triangle">三角形</option>
+                <option value="none">不顯示</option>
+              </select>
+            </label>
+            <label class="control">
+              <span>角度 <output id="straighten-value">0.00°</output></span>
+              <input id="recipe-straighten" type="range" min="-45" max="45" step="0.01" value="0">
+            </label>
+            <div class="straighten-actions">
+              <button id="straighten-tool" class="geometry-action" type="button" aria-pressed="false" title="在照片上沿地平線拖一條線（裁切時也可按住 ⌘／Ctrl 拖曳）">拉直工具</button>
+              <button id="detect-horizon" class="geometry-action" type="button">自動</button>
+            </div>
+            <p id="horizon-status" class="geometry-status" aria-live="polite"></p>
+            <div class="rotation-actions">
+              <button id="rotate-left" type="button" aria-label="向左旋轉 90 度">↺ 90°</button>
+              <output id="rotation-value">0°</output>
+              <button id="rotate-right" type="button" aria-label="向右旋轉 90 度">↻ 90°</button>
+            </div>
+            <p id="crop-dimensions" class="crop-dimensions"></p>
+            <p class="orientation-note hint">拍攝方向自動遵循相機 EXIF。拖曳裁切框外側可旋轉；旋轉時裁切框會自動縮小，輸出不會出現空白角落。按住 Shift 可暫時切換比例鎖定。</p>
+            <button id="reset-geometry" class="geometry-action" type="button">重設裁切與角度</button>
+          </details>
+          <details class="tool-group white-balance-tools" data-tool="wb" open>
+            <summary>白平衡</summary>
+            <div class="wb-row">
+              <label class="control select-control">
+                <span>設定</span>
+                <select id="wb-preset">
+                  <option value="asShot">原照設定</option>
+                  <option value="daylight">日光</option>
+                  <option value="cloudy">陰天</option>
+                  <option value="shade">陰影</option>
+                  <option value="tungsten">鎢絲燈</option>
+                  <option value="fluorescent">螢光燈</option>
+                  <option value="flash">閃光燈</option>
+                  <option value="custom">自訂</option>
+                </select>
+              </label>
+              <button id="wb-picker" class="icon-toggle" type="button" aria-pressed="false" title="白平衡選取器：點選照片中應為中性灰的位置">滴管</button>
+            </div>
+            <label class="control">
+              <span>色溫 <output id="temperature-value">—</output></span>
+              <input id="recipe-temperature" class="temperature-slider" type="range" min="0" max="1000" step="1" value="500">
+            </label>
+            <label class="control">
+              <span>色調 <output id="tint-value">—</output></span>
+              <input id="recipe-tint" class="tint-slider" type="range" min="-150" max="150" step="1" value="0">
+            </label>
+            <p id="wb-status" class="look-status"></p>
+          </details>
+          <details class="tool-group" data-tool="light" open>
+            <summary>光線</summary>
+            <label class="control">
+              <span>曝光度 <output id="exposure-value">0.00</output></span>
+              <input id="recipe-exposure" class="reset-on-dblclick" type="range" min="-5" max="5" step="0.05" value="0">
+            </label>
+            <label class="control">
+              <span>對比 <output id="tone-contrast-value">0</output></span>
+              <input id="tone-contrast" class="reset-on-dblclick" type="range" min="-100" max="100" step="1" value="0">
+            </label>
+            <label class="control">
+              <span>亮部 <output id="tone-highlights-value">0</output></span>
+              <input id="tone-highlights" class="reset-on-dblclick" type="range" min="-100" max="100" step="1" value="0">
+            </label>
+            <label class="control">
+              <span>陰影 <output id="tone-shadows-value">0</output></span>
+              <input id="tone-shadows" class="reset-on-dblclick" type="range" min="-100" max="100" step="1" value="0">
+            </label>
+            <label class="control">
+              <span>白色 <output id="tone-whites-value">0</output></span>
+              <input id="tone-whites" class="reset-on-dblclick" type="range" min="-100" max="100" step="1" value="0">
+            </label>
+            <label class="control">
+              <span>黑色 <output id="tone-blacks-value">0</output></span>
+              <input id="tone-blacks" class="reset-on-dblclick" type="range" min="-100" max="100" step="1" value="0">
+            </label>
+            <div id="legacy-tone" class="legacy-tone" hidden>
+              <p>這個配方含舊版（RawTherapee 式）光線設定，仍會套用在輸出。</p>
+              <label class="control">
+                <span>舊版亮度 <output id="brightness-value">0</output></span>
+                <input id="recipe-brightness" type="range" min="-100" max="100" step="1" value="0">
+              </label>
+              <label class="control">
+                <span>舊版反差 <output id="contrast-value">0</output></span>
+                <input id="recipe-contrast" type="range" min="-100" max="100" step="1" value="0">
+              </label>
+              <label class="control">
+                <span>舊版高光壓縮 <output id="highlights-value">0</output></span>
+                <input id="recipe-highlights" type="range" min="0" max="100" step="1" value="0">
+              </label>
+              <label class="control">
+                <span>舊版陰影壓縮 <output id="shadows-value">0</output></span>
+                <input id="recipe-shadows" type="range" min="0" max="100" step="1" value="0">
+              </label>
+              <label class="control">
+                <span>舊版黑階 <output id="black-value">0</output></span>
+                <input id="recipe-black" type="range" min="-100" max="100" step="1" value="0">
+              </label>
+              <button id="clear-legacy-tone" class="geometry-action" type="button">清除舊版光線設定</button>
+            </div>
+          </details>
+          <details class="tool-group" data-tool="color" open>
+            <summary>色彩</summary>
+            <label id="profile-control" class="control select-control">
+              <span>相機風格</span>
+              <select id="recipe-profile">
+                <option value="ST">ST · Standard</option>
+                <option value="PT">PT</option>
+                <option value="NT">NT · Neutral</option>
+                <option value="VV">VV · Vivid</option>
+                <option value="VV2">VV2</option>
+                <option value="FL">FL</option>
+                <option value="FL2">FL2</option>
+                <option value="FL3">FL3</option>
+                <option value="SH">SH</option>
+                <option value="IN">IN</option>
+                <option value="BW">BW</option>
+              </select>
+            </label>
+            <p id="look-status" class="look-status" aria-live="polite"></p>
+            <label class="control">
+              <span>自然飽和度 <output id="vibrance-value">0</output></span>
+              <input id="recipe-vibrance" type="range" min="-100" max="100" step="1" value="0">
+            </label>
+            <label class="control">
+              <span>飽和度 <output id="saturation-value">0</output></span>
+              <input id="recipe-saturation" type="range" min="-100" max="100" step="1" value="0">
+            </label>
+          </details>
+          <details class="tool-group hsl-tools" data-tool="hsl">
+            <summary>HSL／顏色</summary>
+            <div class="hsl-tabs" role="tablist" aria-label="HSL 調整">
+              <button type="button" role="tab" data-hsl-mode="hue" aria-selected="true" class="active">色相</button>
+              <button type="button" role="tab" data-hsl-mode="saturation" aria-selected="false">飽和度</button>
+              <button type="button" role="tab" data-hsl-mode="luminance" aria-selected="false">明亮度</button>
+            </div>
+            <div id="hsl-sliders" class="hsl-sliders"></div>
+            <button id="reset-hsl" class="geometry-action" type="button">重設 HSL</button>
+          </details>
+          <details class="tool-group grade-tools" data-tool="grade">
+            <summary>顏色分級</summary>
+            <div class="grade-tabs" role="tablist" aria-label="顏色分級區域">
+              <button type="button" role="tab" data-grade-zone="Shadow" aria-selected="true" class="active">陰影</button>
+              <button type="button" role="tab" data-grade-zone="Midtone" aria-selected="false">中間調</button>
+              <button type="button" role="tab" data-grade-zone="Highlight" aria-selected="false">亮部</button>
+              <button type="button" role="tab" data-grade-zone="Global" aria-selected="false">整體</button>
+            </div>
+            <div id="grade-zone-controls" class="grade-zone-controls"></div>
+            <label class="control">
+              <span>混合 <output id="grade-blending-value">50</output></span>
+              <input id="grade-blending" type="range" min="0" max="100" step="1" value="50">
+            </label>
+            <label class="control">
+              <span>平衡 <output id="grade-balance-value">0</output></span>
+              <input id="grade-balance" type="range" min="-100" max="100" step="1" value="0">
+            </label>
+            <p class="hint">陰影、中間調、亮部分別染色：色相選顏色，飽和度決定強度。雙擊滑桿可歸零。</p>
+            <button id="reset-grade" class="geometry-action" type="button">重設顏色分級</button>
+          </details>
+          <details class="tool-group" data-tool="detail">
+            <summary>細節</summary>
+            <p class="detail-heading">雜訊減少</p>
+            <label class="control">
+              <span>明度 <output id="noise-luminance-value">0</output></span>
+              <input id="recipe-noise-luminance" type="range" min="0" max="100" step="1" value="0">
+            </label>
+            <label class="control">
+              <span>細節 <output id="noise-detail-value">50</output></span>
+              <input id="recipe-noise-detail" type="range" min="0" max="100" step="1" value="50">
+            </label>
+            <label class="control">
+              <span>色彩 <output id="noise-color-value">0</output></span>
+              <input id="recipe-noise-color" type="range" min="0" max="100" step="1" value="0">
+            </label>
+            <div class="straighten-actions">
+              <button id="noise-suggest" class="geometry-action" type="button">依 ISO 建議</button>
+              <button id="detail-preview" class="geometry-action" type="button" aria-pressed="false">100% 細節預覽</button>
+            </div>
+            <p id="noise-status" class="geometry-status" aria-live="polite"></p>
+            <p class="detail-heading">人物膚色</p>
+            <label class="control">
+              <span>自然磨皮 <output id="skin-smoothing-value">0</output></span>
+              <input id="recipe-skin-smoothing" class="reset-on-dblclick" type="range" min="0" max="100" step="1" value="0">
+            </label>
+            <fieldset class="skin-area-grid">
+              <legend>偵測部位</legend>
+              <label><input type="checkbox" value="face" data-skin-area checked>臉部</label>
+              <label><input type="checkbox" value="arms" data-skin-area>手臂／手部</label>
+              <label><input type="checkbox" value="torso" data-skin-area>軀幹／背部</label>
+              <label><input type="checkbox" value="hips" data-skin-area>臀髖</label>
+              <label><input type="checkbox" value="thighs" data-skin-area>大腿</label>
+              <label><input type="checkbox" value="calves" data-skin-area>小腿／足部</label>
+            </fieldset>
+            <label class="toggle-control">
+              <span>顯示磨皮遮罩（只在預覽疊色）</span>
+              <input id="skin-mask-overlay" type="checkbox">
+            </label>
+            <p id="skin-smoothing-status" class="geometry-status" aria-live="polite"></p>
+            <p class="geometry-status hint">只處理所選人物部位中的膚色，保留輪廓與細節。</p>
+            <label class="toggle-control">
+              <span>後解馬賽克銳化</span>
+              <input id="recipe-sharpen" type="checkbox">
+            </label>
+          </details>
+          <details class="tool-group" data-tool="lens">
+            <summary>鏡頭</summary>
+            <label class="toggle-control">
+              <span>自動變形、暗角與色差校正（需精確匹配）</span>
+              <input id="recipe-lens-correction" type="checkbox">
+            </label>
+            <p id="lens-profile-status" class="lens-profile-status" aria-live="polite"></p>
+          </details>
+          <div class="recipe-bar">
+            <div class="preview-modes" aria-label="預覽模式">
+              <button id="show-original" type="button">原始代理</button>
+              <button id="show-approximate" type="button">配方近似</button>
+              <button id="make-precise" type="button">產生精準預覽</button>
+            </div>
+            <button id="recipe-more" class="recipe-more" type="button" aria-expanded="false" aria-label="更多：回復上一版、複製貼上設定、匯入 XMP" title="更多">⋯</button>
+            <div class="recipe-actions">
+              <button id="undo-recipe" type="button" title="回到上一個已儲存的版本">回復上一版</button>
+            </div>
+            <div class="recipe-clipboard">
+              <button id="copy-recipe" type="button" title="複製光線、色彩、細節與鏡頭設定（不含裁切）">複製設定</button>
+              <button id="paste-recipe" type="button" disabled>貼上設定</button>
+              <button id="apply-previous" type="button" disabled title="套用上一張照片已儲存的設定（不含裁切與旋轉）">套用上一張</button>
+            </div>
+            <button id="import-xmp" class="import-xmp" type="button" disabled>匯入<span class="wide-label"> Lightroom</span> XMP…</button>
+            <input id="xmp-file" type="file" accept=".xmp,application/rdf+xml,application/xml,text/xml" hidden>
+            <p id="recipe-status" class="recipe-status" aria-live="polite"></p>
+            <button id="adopt-remote-recipe" class="adopt-remote-recipe" type="button" hidden>改用其他裝置的版本（放棄我的調整）</button>
+          </div>
+          <p class="proxy-note hint" data-tool="output">相機風格與曝光由 RAW 底圖即時套用 Adobe DCP；亮度、反差、飽和度與裁切仍為近似，最終以 RawTherapee 精準預覽為準。</p>
+          <section id="photo-export-panel" class="export-panel" data-tool="output" aria-labelledby="export-title">
+            <div class="editor-heading">
+              <div>
+                <span class="eyebrow">MAC EXPORT</span>
+                <strong id="export-title">輸出工作</strong>
+              </div>
+            </div>
+            <div class="export-presets" role="group" aria-label="輸出預設">
+              <button type="button" data-export-preset="full">完整・95</button>
+              <button type="button" data-export-preset="uhd">4K・90</button>
+              <button type="button" data-export-preset="share">分享 2048・85</button>
+            </div>
+            <label class="control select-control">
+              <span>尺寸</span>
+              <select id="export-size">
+                <option value="full">完整尺寸</option>
+                <option value="3840">長邊 3840px（4K）</option>
+                <option value="2560">長邊 2560px</option>
+                <option value="2048">長邊 2048px</option>
+                <option value="1080">長邊 1080px</option>
+              </select>
+            </label>
+            <label class="control">
+              <span>JPEG 品質 <output id="export-quality-value">95</output></span>
+              <input id="export-quality" type="range" min="70" max="100" step="1" value="95">
+            </label>
+            <label class="control check-control export-strip">
+              <input id="export-strip-location" type="checkbox">
+              <span>移除位置資訊（GPS）</span>
+            </label>
+            <label class="control export-name">
+              <span>檔名樣板</span>
+              <input id="export-name-template" type="text" maxlength="80" spellcheck="false" autocomplete="off" placeholder="{name}-{profile}-r{rev}">
+            </label>
+            <p class="hint export-name-hint">可用 {name} 檔名、{date} 拍攝日、{time} 時間、{profile} 風格、{rev} 版本；結尾自動加上 8 碼編號避免重名。設定會記住，下次沿用。</p>
+            <button id="queue-export" class="primary-action" type="button">加入輸出佇列</button>
+            <p id="export-status" class="recipe-status" aria-live="polite"></p>
+            <div id="export-jobs" class="export-jobs"></div>
+            <div class="iphone-export-block">
+              <div>
+                <span class="eyebrow">IPHONE PHOTOS</span>
+                <strong>存回照片 App</strong>
+              </div>
+              <ol class="iphone-export-steps hint">
+                <li>建立含內嵌 EXIF 的 JPEG</li>
+                <li>完成後點「分享／存到照片」</li>
+                <li>在 iOS 分享表選「儲存影像」</li>
+              </ol>
+              <p class="proxy-note hint">成品固定為 sRGB、長邊 2560px、JPEG 85；保留拍攝時間、相機、鏡頭與曝光資料，並寫入核准位置。EXIF 內嵌在 JPEG 裡，不會另有一個 EXIF 檔。</p>
+              <button id="queue-iphone-export" class="primary-action" type="button">建立 iPhone 成品</button>
+              <p id="iphone-export-status" class="recipe-status" aria-live="polite"></p>
+              <div id="iphone-export-jobs" class="export-jobs"></div>
+            </div>
+          </section>
+          <section id="video-export-panel" class="export-panel" aria-labelledby="video-export-title" hidden>
+            <div class="editor-heading">
+              <div>
+                <span class="eyebrow">VIDEO EXPORT</span>
+                <strong id="video-export-title">影片輸出</strong>
+              </div>
+            </div>
+            <p class="proxy-note hint">成品發布到獨立可寫輸出區，不修改 NAS 來源 MP4。完成後保留七天。</p>
+            <div class="video-export-actions">
+              <button id="export-video-original" type="button">原始 MP4 複本</button>
+              <button id="export-video-mobile" class="primary-action" type="button">1080p 手機版</button>
+            </div>
+            <p id="video-export-status" class="recipe-status" aria-live="polite"></p>
+            <div id="video-export-jobs" class="export-jobs"></div>
+          </section>
+          <dl id="metadata" class="metadata"></dl>
+        </aside>
+      </div>
+    </dialog>
+
+    <dialog id="unsaved-dialog" class="sheet-dialog" aria-labelledby="unsaved-title">
+      <form method="dialog" class="sheet-form">
+        <h2 id="unsaved-title">還沒儲存的編修</h2>
+        <p id="unsaved-detail" class="sheet-note">這張照片有尚未儲存的變更。</p>
+        <div class="sheet-actions unsaved-actions">
+          <button value="cancel" formnovalidate>取消</button>
+          <button value="discard" class="danger-action">不儲存</button>
+          <button value="save" class="primary-action">儲存並繼續</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="paste-dialog" class="sheet-dialog" aria-labelledby="paste-dialog-title">
+      <form method="dialog" class="sheet-form">
+        <h2 id="paste-dialog-title">貼上哪些設定？</h2>
+        <p id="paste-dialog-detail" class="sheet-note"></p>
+        <div id="paste-groups" class="sheet-options"></div>
+        <p class="sheet-note">不含裁切與旋轉。勾選會記住，下次沿用。</p>
+        <div class="sheet-actions">
+          <button id="paste-dialog-all" type="button">全選</button>
+          <button value="cancel" formnovalidate>取消</button>
+          <button id="paste-dialog-confirm" value="paste" class="primary-action">貼上</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="share-link-dialog" class="sheet-dialog share-link-dialog" aria-labelledby="share-link-title">
+      <form method="dialog" class="sheet-form">
+        <h2 id="share-link-title">分享連結</h2>
+        <p id="share-link-detail" class="sheet-note"></p>
+        <label class="share-link-field"><span>標題（對方會看到，可空白）</span><input id="share-link-name" maxlength="60" autocomplete="off"></label>
+        <label class="share-link-field"><span>有效期限</span>
+          <select id="share-link-days"><option value="1">1 天</option><option value="7" selected>7 天</option><option value="30">30 天</option></select>
+        </label>
+        <p class="sheet-note">拿到連結的人不用登入就能看與下載（長邊最多 2048px）。已編修的照片用編修成品，其餘用相機預覽；照片的拍攝資訊與 GPS 位置都會移除。</p>
+        <div id="share-link-result" class="share-link-result" hidden>
+          <input id="share-link-url" readonly aria-label="分享網址">
+          <button id="share-link-copy" type="button">複製</button>
+        </div>
+        <p id="share-link-status" class="sheet-note" role="status"></p>
+        <details class="share-link-list"><summary>已建立的分享</summary><ul id="share-link-items"></ul></details>
+        <div class="sheet-actions">
+          <button value="cancel" formnovalidate>關閉</button>
+          <button id="share-link-create" type="button" class="primary-action">建立連結</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="shortcuts-dialog" class="sheet-dialog shortcuts-dialog" aria-labelledby="shortcuts-title">
+      <form method="dialog" class="sheet-form">
+        <h2 id="shortcuts-title">手勢與快捷鍵</h2>
+        <div class="shortcuts-grid">
+          <section>
+            <h3>圖庫</h3>
+            <dl>
+              <dt>雙指捏合／⌘ 或 Ctrl＋滾輪</dt><dd>縮放縮圖</dd>
+              <dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>放大／縮小縮圖</dd>
+              <dt><kbd>I</kbd></dt><dd>顯示／隱藏縮圖資訊</dd>
+              <dt><kbd>[</kbd> 或 <kbd>F7</kbd></dt><dd>收合／展開相片目錄</dd>
+              <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>在縮圖間移動；<kbd>Enter</kbd> 開啟</dd>
+              <dt><kbd>Shift</kbd>＋點選</dt><dd>選取一個範圍（手機：長按）</dd>
+              <dt><kbd>?</kbd></dt><dd>開啟這份說明</dd>
+            </dl>
+          </section>
+          <section>
+            <h3>單張檢視</h3>
+            <dl>
+              <dt>左右滑動／<kbd>←</kbd> <kbd>→</kbd></dt><dd>上一張／下一張（編修面板開著時停用滑動）</dd>
+              <dt>雙擊／雙指捏合</dt><dd>放大；放大後拖曳平移</dd>
+              <dt>長按照片／<kbd>\</kbd></dt><dd>暫看編修前</dd>
+              <dt><kbd>F</kbd>（平板、電腦）</dt><dd>全畫布：收起兩側面板</dd>
+              <dt><kbd>Y</kbd></dt><dd>分割比較</dd>
+              <dt><kbd>H</kbd> ／ <kbd>J</kbd></dt><dd>直方圖／過曝與死黑提示</dd>
+              <dt><kbd>⌘</kbd>/<kbd>Ctrl</kbd>＋<kbd>Z</kbd> ／ ＋<kbd>Shift</kbd></dt><dd>復原／重做調整</dd>
+              <dt><kbd>⌘</kbd>/<kbd>Ctrl</kbd>＋<kbd>S</kbd></dt><dd>儲存編修</dd>
+              <dt><kbd>⌘</kbd>/<kbd>Ctrl</kbd>＋<kbd>Shift</kbd>＋<kbd>C</kbd> ／ <kbd>V</kbd></dt><dd>複製／貼上設定</dd>
+              <dt><kbd>Delete</kbd></dt><dd>移到隔離區（30 天內可復原）</dd>
+              <dt>雙擊滑桿</dt><dd>該項歸零</dd>
+            </dl>
+          </section>
+          <section>
+            <h3>挑片（單張檢視，或圖庫中選中的縮圖）</h3>
+            <dl>
+              <dt><kbd>P</kbd> ／ <kbd>X</kbd> ／ <kbd>U</kbd></dt><dd>精選／淘汰候選／取消旗幟</dd>
+              <dt><kbd>0</kbd>–<kbd>5</kbd></dt><dd>星等（0 為取消）</dd>
+              <dt><kbd>6</kbd> <kbd>7</kbd> <kbd>8</kbd> <kbd>9</kbd></dt><dd>紅／黃／綠／藍色標</dd>
+              <dt><kbd>Shift</kbd>＋<kbd>A</kbd></dt><dd>自動跳下一張（標記後前往下一張）</dd>
+            </dl>
+            <label class="auto-pick-check"><input id="auto-advance" type="checkbox"> 自動跳下一張</label>
+          </section>
+          <section>
+            <h3>裁切（<kbd>R</kbd>）</h3>
+            <dl>
+              <dt><kbd>X</kbd></dt><dd>直橫互換</dd>
+              <dt><kbd>A</kbd></dt><dd>鎖定比例</dd>
+              <dt><kbd>O</kbd> ／ <kbd>Shift</kbd>＋<kbd>O</kbd></dt><dd>切換構圖線／翻轉方向</dd>
+              <dt><kbd>Enter</kbd> ／ <kbd>Esc</kbd></dt><dd>套用／取消</dd>
+            </dl>
+          </section>
+        </div>
+        <div class="sheet-actions">
+          <button value="close" class="primary-action">知道了</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="auto-pick-dialog" class="sheet-dialog auto-pick-dialog" aria-labelledby="auto-pick-title">
+      <form method="dialog" class="sheet-form">
+        <h2 id="auto-pick-title">自動精選</h2>
+        <p id="auto-pick-scope" class="sheet-note"></p>
+        <p id="auto-pick-progress" class="sheet-note" aria-live="polite"></p>
+        <label class="control auto-pick-control">
+          <span>推薦張數<output id="auto-pick-count-value">30</output></span>
+          <input id="auto-pick-count" type="range" min="20" max="60" step="1" value="30">
+        </label>
+        <label class="auto-pick-check">
+          <input id="auto-pick-eyes-only" type="checkbox">
+          只推薦看鏡頭的（眼睛張開、看著鏡頭；沒有臉或尚未補算的照片不列入）
+        </label>
+        <label class="auto-pick-check">
+          <input id="auto-pick-closeup" type="checkbox">
+          特寫（頭胸、半身與局部構圖加分，全身降低）
+        </label>
+        <details class="auto-pick-weights">
+          <summary>權重</summary>
+          <div class="auto-pick-weight-grid">
+          <label class="control auto-pick-control"><span>對焦清晰<output data-weight-value="focus"></output></span><input data-weight="focus" type="range" min="0" max="100" step="5"></label>
+          <label class="control auto-pick-control"><span>曝光<output data-weight-value="exposure"></output></span><input data-weight="exposure" type="range" min="0" max="100" step="5"></label>
+          <label class="control auto-pick-control"><span>構圖與姿勢<output data-weight-value="composition"></output></span><input data-weight="composition" type="range" min="0" max="100" step="5"></label>
+          <label class="control auto-pick-control"><span>正臉<output data-weight-value="faceFront"></output></span><input data-weight="faceFront" type="range" min="0" max="100" step="5" title="主角的臉朝向鏡頭（轉頭 10°、抬低頭 12° 內算正面）；0 關閉。沒有臉的照片不受影響"></label>
+          <label class="control auto-pick-control"><span>眼神<output data-weight-value="eyeContact"></output></span><input data-weight="eyeContact" type="range" min="0" max="100" step="5" title="主角眼睛張開、看著鏡頭；0 關閉。沒有臉的照片不受影響"></label>
+          <label class="control auto-pick-control"><span>連拍取捨<output data-weight-value="burst"></output></span><input data-weight="burst" type="range" min="0" max="100" step="5" title="0：連拍各張獨立計分；越高越偏向每組只留最好的一張"></label>
+          <label class="control auto-pick-control"><span>分段保底 %<output data-weight-value="guarantee"></output></span><input data-weight="guarantee" type="range" min="0" max="100" step="10" title="每段至少選出「該段照片占比 × 這個比例」：50 時，占 30% 的段至少占精選 15%；0 關閉"></label>
+          <label class="control auto-pick-control"><span>分段名次加分 %<output data-weight-value="segmentBonus"></output></span><input data-weight="segmentBonus" type="range" min="0" max="100" step="10" title="100 時每段第 1 名 +10 分、第 2 名 +9 分……第 10 名 +1 分；0 關閉"></label>
+          </div>
+          <p class="sheet-note">正臉看頭部角度；眼神看眼睛是否張開、視線是否朝鏡頭（頭轉向一邊但眼睛轉回來看鏡頭也算）。兩者預設 0 不影響。有臉的照片會在背景以大圖補算眼睛；在單一拍攝 65 張人工標記上判對 58 張，最常漏判的是張眼微微往下看。</p>
+          <p class="sheet-note">分段保底：占 30% 的時段在 50 時至少占精選 15%。名次加分：100 時每段第 1 名 +10、第 2 名 +9……第 10 名 +1。兩者設 0 即關閉。</p>
+          <button id="auto-pick-reset" type="button">恢復預設</button>
+        </details>
+        <div id="auto-pick-results" class="auto-pick-results" aria-label="推薦結果"></div>
+        <div id="auto-pick-segments" class="auto-pick-segments" aria-label="時段與場景分段" hidden></div>
+        <label class="auto-pick-check">
+          <input id="auto-pick-background" type="checkbox">
+          閒置時在 Mac 背景分析整個圖庫（最新資料夾優先）
+        </label>
+        <div class="sheet-actions">
+          <button value="cancel" formnovalidate>關閉</button>
+          <button id="auto-pick-show" value="show" class="primary-action" disabled>檢視推薦</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="memory-dialog" class="sheet-dialog memory-dialog" aria-labelledby="memory-title">
+      <form method="dialog" class="sheet-form memory-form">
+        <div class="memory-head">
+          <h2 id="memory-title">隨機回憶</h2>
+          <button value="cancel" class="memory-close" formnovalidate aria-label="關閉">關閉</button>
+        </div>
+        <p id="memory-scope" class="sheet-note"></p>
+        <details id="memory-saved" class="memory-saved">
+          <summary>已存的排版 <small id="memory-saved-count"></small></summary>
+          <div id="memory-saved-list" class="memory-saved-list"></div>
+        </details>
+        <section id="memory-saved-view" class="memory-saved-view" hidden aria-label="已存的排版">
+          <div class="memory-head">
+            <h3 id="memory-saved-title"></h3>
+            <button id="memory-saved-close" type="button">返回</button>
+          </div>
+          <p class="sheet-note">長按圖片可以直接存到手機（Android 會存到下載資料夾，相簿裡看得到），不一定要下載或上傳雲端。</p>
+          <div id="memory-saved-pieces" class="memory-saved-pieces"></div>
+          <div class="memory-share memory-saved-actions">
+            <button id="memory-saved-share" type="button" class="primary-action" disabled>分享</button>
+            <button id="memory-saved-edit" type="button">重新編輯</button>
+            <button id="memory-saved-delete" type="button">刪除</button>
+          </div>
+        </section>
+        <div class="memory-options">
+          <label class="memory-prefer">範圍
+            <select id="memory-scope-mode">
+              <option value="library">整個圖庫・隨機一天</option>
+              <option value="folder">目前資料夾（含子資料夾）</option>
+            </select>
+          </label>
+          <div class="memory-counts" role="radiogroup" aria-label="張數">
+            <span>張數</span>
+            <button type="button" data-memory-count="1">1</button>
+            <button type="button" data-memory-count="2">2</button>
+            <button type="button" data-memory-count="3">3</button>
+            <button type="button" data-memory-count="4">4</button>
+            <button type="button" data-memory-count="5">5</button>
+            <button type="button" data-memory-count="6">6</button>
+          </div>
+          <label class="memory-prefer">來源
+            <select id="memory-prefer">
+              <option value="best">精選優先（留用、星等、已編修較常出現）</option>
+              <option value="all">完全隨機</option>
+              <option value="edited">只抽已編修</option>
+            </select>
+          </label>
+          <label class="memory-check"><input id="memory-outfit" type="checkbox" checked> 同一套服裝優先（依拍攝中斷 10 分鐘以上判斷換裝）</label>
+        </div>
+        <div class="memory-draw">
+          <button id="memory-back" type="button" aria-label="上一組" disabled>‹</button>
+          <button id="memory-roll" type="button" class="primary-action">🎲 再抽一次</button>
+          <button id="memory-forward" type="button" aria-label="下一組" disabled>›</button>
+        </div>
+        <p id="memory-status" class="sheet-note" aria-live="polite"></p>
+        <div id="memory-picks" class="memory-picks" aria-label="抽到的照片"></div>
+        <div id="memory-shelf" class="memory-shelf" aria-label="其他鎖定的照片" hidden></div>
+        <p class="sheet-note memory-hint">點照片進入編修；點 📌 鎖住喜歡的，再抽只換其他張（整個圖庫時會留在同一天）。</p>
+        <section class="memory-layout" aria-label="拼貼排版">
+          <div id="memory-templates" class="memory-templates" role="radiogroup" aria-label="版型"></div>
+          <div id="memory-platforms" class="memory-platforms" role="radiogroup" aria-label="分享到">
+            <button type="button" data-memory-platform="fb">FB</button>
+            <button type="button" data-memory-platform="ig">IG</button>
+            <button type="button" data-memory-platform="x">X</button>
+            <button type="button" data-memory-platform="threads">Threads</button>
+          </div>
+          <select id="memory-ratio" class="memory-ratio" aria-label="尺寸"></select>
+          <p id="memory-ratio-note" class="sheet-note memory-ratio-note"></p>
+          <div class="memory-layout-row">
+            <select id="memory-gutter" aria-label="間距">
+              <option value="thin">細間距</option>
+              <option value="none">無間距</option>
+              <option value="album">相本間距</option>
+            </select>
+            <select id="memory-background" aria-label="底色">
+              <option value="white">白底</option>
+              <option value="black">黑底</option>
+              <option value="kraft">牛皮紙</option>
+            </select>
+          </div>
+          <details id="memory-signature" class="memory-signature">
+            <summary>簽名檔 <small id="memory-signature-state">關閉</small></summary>
+            <label class="memory-check"><input id="memory-signature-enabled" type="checkbox"> 加上簽名</label>
+            <label class="memory-field">文字
+              <input id="memory-signature-text" type="text" maxlength="40" placeholder="例如 © 你的名字 或 @帳號" autocomplete="off">
+            </label>
+            <div class="memory-signature-logo">
+              <label class="memory-file">上傳標誌（PNG 去背最佳）
+                <input id="memory-signature-file" type="file" accept="image/png,image/jpeg,image/webp">
+              </label>
+              <button id="memory-signature-clear" type="button" hidden>移除標誌，改用文字</button>
+            </div>
+            <div class="memory-layout-row memory-signature-row">
+              <select id="memory-signature-position" aria-label="位置">
+                <option value="br">右下</option>
+                <option value="bl">左下</option>
+                <option value="bc">下方置中</option>
+                <option value="tr">右上</option>
+                <option value="tl">左上</option>
+              </select>
+              <select id="memory-signature-size" aria-label="大小">
+                <option value="small">小</option>
+                <option value="medium">中</option>
+                <option value="large">大</option>
+              </select>
+              <select id="memory-signature-font" aria-label="字型">
+                <option value="serif">襯線</option>
+                <option value="script">手寫</option>
+                <option value="sans">簡潔</option>
+              </select>
+              <select id="memory-signature-color" aria-label="顏色">
+                <option value="white">白字</option>
+                <option value="black">黑字</option>
+                <option value="auto">跟底色</option>
+              </select>
+            </div>
+            <label class="memory-check"><input id="memory-signature-photos" type="checkbox" checked> 單張分享也加簽名（會重新存成 JPEG，不帶拍攝資料與位置）</label>
+          </details>
+          <div class="memory-canvas-bar">
+            <button id="memory-adjust" type="button" aria-pressed="false">✋ 調整照片</button>
+            <label class="memory-check"><input id="memory-harmony" type="checkbox" checked> 統一色調</label>
+          </div>
+          <canvas id="memory-canvas" class="memory-canvas" aria-label="拼貼預覽：點兩格交換位置；調整照片時拖曳移動、兩指或滾輪縮放、點兩下重設"></canvas>
+          <p id="memory-render-status" class="sheet-note" aria-live="polite"></p>
+          <div class="memory-share">
+            <button id="memory-share-collage" type="button" class="primary-action" disabled>分享拼貼</button>
+            <button id="memory-share-photos" type="button" disabled>分享單張（輪播）</button>
+            <button id="memory-save" type="button" class="memory-save" disabled>存到主機（其他裝置也看得到）</button>
+          </div>
+        </section>
+      </form>
+    </dialog>
+
+    <dialog id="survey-dialog" class="survey-dialog" aria-labelledby="survey-title">
+      <div class="survey-bar">
+        <strong id="survey-title">比較</strong>
+        <span id="survey-hint">點一張設為目前；P／X／U、0–5 標記，←→ 換一張；雙擊同步放大；✕ 移出比較</span>
+        <button id="survey-close" type="button">關閉</button>
+      </div>
+      <div id="survey-grid" class="survey-grid"></div>
+    </dialog>
+
+    <dialog id="smart-collection-dialog" class="sheet-dialog" aria-labelledby="smart-collection-title">
+      <form method="dialog" class="sheet-form">
+        <h2 id="smart-collection-title">存成智慧相簿</h2>
+        <p id="smart-collection-detail" class="sheet-note"></p>
+        <label class="search">
+          <span>名稱</span>
+          <input id="smart-collection-name" type="text" maxlength="40" required autocomplete="off">
+        </label>
+        <p class="sheet-note">只存篩選條件（分類、格式、相機、焦段、編修狀態、旗幟、星等、顏色、搜尋），套用時會在全部資料夾中尋找；新拍的照片符合條件就會自動出現。</p>
+        <div class="sheet-actions">
+          <button value="cancel" formnovalidate>取消</button>
+          <button value="save" class="primary-action">儲存</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/app.js?v=111"></script>
+  </body>
+</html>

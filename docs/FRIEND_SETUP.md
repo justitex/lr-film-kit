@@ -1,0 +1,234 @@
+# LR film 安裝指南（給朋友）
+
+LR film 是在自己 Mac 上執行的 RAW 瀏覽、挑片與修圖網頁服務。照片留在原本的資料夾或 NAS，不會上傳到任何雲端。
+目前**完整支援 Sony A7CR（ILCE-7CR）與 A7C II（ILCE-7CM2）**的 RAW 相機風格與精準預覽；其他相機的 JPG 可以瀏覽、挑片，RAW 相機風格要另外加支援。
+
+> 這份 kit **不附 Adobe 的相機風格檔（DCP）與鏡頭描述檔**。它們屬於 Adobe，請從你自己安裝的 Adobe 軟體取得（見第 3 步）。
+
+---
+
+## 0. 系統需求
+
+| 項目 | 最低 | 建議 |
+|---|---|---|
+| 電腦 | Apple Silicon Mac（M1 以上） | M2 Pro／M3 以上 |
+| macOS | 14 以上 | 最新版 |
+| 記憶體 | 16 GB | 32 GB 以上（6100 萬像素 RAW 的精準預覽與輸出較吃記憶體） |
+| 主機 SSD 可用空間 | 20 GB | 50 GB 以上（見下方「SSD 空間怎麼算」） |
+| 照片存放 | 本機資料夾、外接硬碟或 NAS 都可以 | NAS 用有線網路（1 GbE 以上） |
+| 網路（外部連線時） | — | Tailscale 帳號（免費方案即可） |
+
+實際用量參考（約 2 萬張照片）：
+- 服務本身常駐約 300 MB 記憶體；做精準預覽或輸出時，RawTherapee 每個工作會再用掉數 GB。
+- 索引與設定資料約 0.5 GB。
+- 預覽快取預設上限 4 GB，影片代理快取預設上限 2 GB，都可以調整（`LR_FILM_CACHE_MAX_MB`、`LR_FILM_VIDEO_CACHE_MAX_MB`）。
+- 第一次掃描整個圖庫要花一段時間；萬張以上的圖庫，從 NAS 讀取可能要幾十分鐘到數小時。
+
+### SSD 空間怎麼算
+
+照片原檔放在 NAS 或外接硬碟時，主機 SSD 只需要放 LR film 自己的資料：
+
+| 用途 | 大約大小 | 可以調整嗎 |
+|---|---|---|
+| 程式與相機風格檔 | 0.3 GB | — |
+| 索引、修圖設定、風格（`LR_FILM_DATA_ROOT`） | 每 1,000 張約 25 MB（2 萬張約 0.5 GB） | — |
+| 預覽快取 | 上限 4 GB | `LR_FILM_CACHE_MAX_MB` |
+| 影片代理快取 | 上限 2 GB | `LR_FILM_VIDEO_CACHE_MAX_MB` |
+| 精準預覽、輸出時的暫存 | 2–5 GB（6100 萬像素的 RAW 每個工作可達數百 MB） | 工作結束會清掉 |
+| 輸出的 JPG（`LR_FILM_OUTPUT_ROOT`） | 全尺寸每張約 15–30 MB，輸出 1,000 張約 20–30 GB | 可改放外接硬碟或 NAS |
+
+- **LR film 本身**：至少留 **20 GB**；常輸出照片的話建議 **50 GB 以上**。
+- **macOS 本身**：整顆 SSD 至少保留 **15–20% 可用空間**。剩太少時，記憶體不足要用到的交換檔、系統更新都會變慢，LR film 也會跟著卡。
+- **SSD 不夠大**：用 `LR_FILM_CACHE_ROOT` 把快取放到外接 SSD，`LR_FILM_OUTPUT_ROOT` 放到外接硬碟或 NAS，主機 SSD 就只剩索引和設定（不到 1 GB）。外接碟請用 SSD，傳統硬碟做快取會明顯變慢。
+- **照片原檔也放在主機 SSD**：另外加上原檔大小。A7CR 每張 ARW 約 60–120 MB，1 萬張約 0.6–1.2 TB。
+
+---
+
+## 1. 安裝必要軟體
+
+```sh
+# Homebrew（已安裝可略過）：https://brew.sh
+brew install node ffmpeg
+node --version   # 必須是 v26 以上
+```
+
+- **RawTherapee 5.13**：到 RawTherapee 官網下載 macOS 版，拖進「應用程式」。LR film 用它算精準預覽和輸出（固定路徑 `/Applications/RawTherapee.app`）。
+- 下載這個 repo：
+
+```sh
+git clone <這個 repo 的網址> "LR film"
+cd "LR film"
+```
+
+---
+
+## 2. 基本設定
+
+```sh
+cp .lr-film-private.env.example .lr-film-private.env
+open -e .lr-film-private.env
+```
+
+至少改這幾行（路徑有空白就保留單引號）：
+
+```sh
+LR_FILM_LIBRARY_ROOT='/Users/你的帳號/Pictures/RAW'      # 照片根目錄（唯讀，不會被改動）
+LR_FILM_DATA_ROOT='/Users/你的帳號/LR film/.lr-film-data/private'   # 索引、配方、風格
+LR_FILM_OUTPUT_ROOT='/Users/你的帳號/LR film/LR-film-handoff/outputs' # 輸出的 JPG
+LR_FILM_BACKUP_ROOT='/Volumes/另一顆硬碟/LR-film-backup'  # 設定備份，必須在另一顆實體硬碟
+```
+
+先試跑：
+
+```sh
+set -a; source .lr-film-private.env; set +a
+npm start
+```
+
+用 Safari 或 Chrome 開 `http://127.0.0.1:4173`。本機入口不需要密碼。
+
+---
+
+## 3. 相機風格檔（Adobe Camera Matching DCP）
+
+FL、FL3、IN、VV 等相機風格，來自 Adobe 的 Camera Matching 描述檔。取得方式擇一：
+
+1. **免費**：安裝 Adobe 官方的 **Adobe DNG Converter**（Adobe 官網免費下載）。安裝時會一起放好所有相機的描述檔。
+2. **已有正版 Lightroom Classic 或 Photoshop（Camera Raw）**：描述檔已經在你的 Mac 上，不用另外安裝。
+
+描述檔通常在這個資料夾（依 Adobe 版本可能略有不同）：
+
+```text
+/Library/Application Support/Adobe/CameraRaw/CameraProfiles/Camera/Sony ILCE-7CR/
+/Library/Application Support/Adobe/CameraRaw/CameraProfiles/Camera/Sony ILCE-7CM2/
+```
+
+接著執行（會自動搜尋上面的資料夾，用檔案內部記錄的相機型號與風格名稱配對）：
+
+```sh
+node scripts/setup-camera-profiles.js --dry-run   # 先看找到哪些
+node scripts/setup-camera-profiles.js             # 複製並產生設定檔
+```
+
+- 描述檔放在別的地方：加 `--from <資料夾>`。
+- 描述檔會複製到 `LR-film-handoff/camera-profiles/`，之後 Adobe 更新也不會影響 LR film。這個資料夾不會進 git，**請不要把 DCP 上傳或轉送給別人**，每個人從自己的 Adobe 軟體取得。
+- 完成後重新啟動 LR film。
+
+### 鏡頭描述檔（選用）
+
+- 不做任何設定時，LR film 會用 RawTherapee 內建的 Lensfun 資料。
+- 有 Adobe 軟體的話，Adobe 的鏡頭描述檔（`.lcp`）通常在 `/Library/Application Support/Adobe/CameraRaw/LensProfiles/1.0/`。把需要的鏡頭 `.lcp` 複製到 `LR_FILM_ADOBE_LCP_ROOT` 指的資料夾（預設 `.lr-film-data/profile-inbox/lenses/`）即可。
+
+---
+
+## 4. 連接 NAS（選用）
+
+1. Finder →「前往」→「連接伺服器」（⌘K），輸入 `smb://你的NAS位址`，用自己的 NAS 帳號登入，掛載照片所在的共用資料夾（例如 `homes`）。
+2. 掛載後路徑會是 `/Volumes/<共用資料夾名稱>/...`。把它填進 `LR_FILM_LIBRARY_ROOT`：
+
+   ```sh
+   LR_FILM_LIBRARY_ROOT='/Volumes/homes/你的帳號/Photos'
+   ```
+
+3. 想同時看多個資料夾（例如另一台電腦或另一個共用資料夾），用 `LR_FILM_EXTRA_SOURCES`，每個來源取一個標籤，標籤之後**不要改名**：
+
+   ```sh
+   LR_FILM_EXTRA_SOURCES='Travel=/Volumes/homes/你的帳號/Travel;Studio=/Volumes/Photo/Studio'
+   ```
+
+4. NAS 暫時斷線時，LR film 會保留索引、顯示離線，不會清空；重新連上後會自動重新掃描。
+5. 設成開機自動執行（第 6 步）後，若 Finder 看得到 NAS、LR film 卻讀不到：
+   - 「系統設定 → 隱私權與安全性 → 檔案與檔案夾」，找到 `node`，打開「網路卷宗」。
+   - 清單沒有 `node` 的話，到「完整磁碟存取權」按 `＋`，按 ⌘⇧G 輸入 `/opt/homebrew/bin/node` 加入。
+6. 建議讓 Mac 開機後自動掛載 NAS：「系統設定 → 一般 → 登入項目」，把掛載好的 NAS 共用資料夾加進去。
+
+---
+
+## 5. 從外面連線（手機、平板、其他電腦）
+
+LR film 只監聽本機 `127.0.0.1`，**不要**在路由器開連接埠，也不要用 Tailscale Funnel 把主服務公開到網路上。
+
+### 5-1. 用 Tailscale（建議，只有你自己的裝置能連）
+
+1. 在 Mac 和手機都安裝 Tailscale，用同一個帳號登入。
+2. 在 Mac 上執行（把 Mac 的 4173 透過 tailnet 內的 HTTPS 提供出去）：
+
+   ```sh
+   tailscale serve --bg 4173
+   tailscale serve status    # 會顯示 https://<你的Mac名稱>.<你的tailnet>.ts.net/
+   ```
+
+3. 在 `.lr-film-private.env` 填入：
+
+   ```sh
+   LR_FILM_TAILSCALE_HOSTNAME='<你的Mac名稱>.<你的tailnet>.ts.net'
+   LR_FILM_TAILSCALE_ALLOWED_LOGINS='你的Tailscale登入帳號'
+   ```
+
+4. 重新啟動後，用手機開上面的 `https://…ts.net/`。第一次會要求設定密碼（至少 6 字元），之後同一台裝置保持登入 30 天。
+5. 忘記密碼：刪除 `$LR_FILM_DATA_ROOT/access-password.json`，重新啟動服務，再重新設定。
+
+### 5-2. 分享連結給沒有 LR film 的人（選用，需要自己的網域）
+
+LR film 可以產生有期限、可撤銷的照片分享連結（已移除拍攝資訊與 GPS）。這部分另開一個只回應分享頁的小服務，經 Cloudflare Tunnel 連到你自己的網域：
+
+1. 網域交給 Cloudflare 管理，安裝 `cloudflared`（`brew install cloudflared`），依 Cloudflare 文件建立一條 Tunnel，例如 `share.你的網域`，指向 `http://127.0.0.1:4176`。
+2. 在 `.lr-film-private.env` 加：
+
+   ```sh
+   LR_FILM_SHARE_PORT=4176
+   LR_FILM_SHARE_BASE_URL='https://share.你的網域'
+   ```
+
+3. 只有分享頁經過這條通道，主服務（4173）仍然只走 Tailscale。沒有設定時不會啟動分享服務。
+
+---
+
+## 6. 開機自動執行（選用）
+
+`deploy/com.lr-film.private.plist.example` 是範本。把裡面的 `REPO_PATH` 改成你的 repo 位置、存成 `com.lr-film.private.plist` 後：
+
+```sh
+cp deploy/com.lr-film.private.plist ~/Library/LaunchAgents/   # 先改好 REPO_PATH
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.lr-film.private.plist
+# 之後要重新啟動：
+launchctl kickstart -k gui/$(id -u)/com.lr-film.private
+```
+
+---
+
+## 7. 匯入朋友分享的風格
+
+- 編修面板「風格」→ 選一個風格 →「匯出 XMP」：存成 `.xmp` 檔，可以傳給朋友。
+- 收到 `.xmp`：按「匯入 XMP…」選檔；或直接放進風格收件資料夾（預設 `$LR_FILM_DATA_ROOT/profile-inbox/styles/`），LR film 會自動建立風格。
+- 風格只包含相機風格、光線、白平衡、HSL 和顏色分級，不會改到你照片的裁切、鏡頭、降噪和磨皮。
+- 同樣是 A7CR／A7C II、也照第 3 步裝好相機風格檔的話，套出來的顏色會跟對方看到的幾乎一樣；其他相機只能套用數值部分，顏色會有差異。
+
+---
+
+## 8. 請 AI 助手幫忙安裝（提示詞）
+
+如果你用 Claude Code、Codex 這類可以在終端機操作的 AI 助手，可以在 repo 資料夾裡貼上下面這段，讓它一步步帶你完成。它每一步都應該先說明、經你同意再執行。
+
+```text
+請依照 docs/FRIEND_SETUP.md 協助我在這台 Mac 安裝 LR film。規則：
+1. 每一步先說明要做什麼、改哪個檔案，經我同意才執行。
+2. 先檢查系統需求（晶片、macOS、記憶體、可用空間）、Node 版本（需要 v26 以上）、
+   RawTherapee 5.13 是否在 /Applications、ffmpeg 是否已安裝，列出缺什麼。
+3. 問我照片放在哪裡（本機、外接硬碟或 NAS），幫我建立 .lr-film-private.env，
+   路徑有空白要加單引號；備份位置必須在另一顆實體硬碟。
+4. 相機風格檔：先執行 node scripts/setup-camera-profiles.js --dry-run，
+   告訴我找到哪些、缺哪些。缺的話，請我自己安裝免費的 Adobe DNG Converter
+   或用我已有的正版 Adobe 軟體，不要從網路下載來路不明的 DCP，也不要把 DCP 上傳或分享出去。
+5. 要從外面連線時，只用 Tailscale Serve；不要開路由器連接埠，也不要用 Tailscale Funnel。
+6. 不要讀取、上傳或複製我的照片內容；只檢查資料夾是否存在、可讀。
+7. 最後執行 npm test 與 npm start，請我開 http://127.0.0.1:4173 確認。
+```
+
+---
+
+## 常見問題
+
+- **畫面顯示「尚未支援這台相機的精準預覽」**：這台相機的 RAW 還沒有相機風格支援，或第 3 步沒找到它的 DCP。
+- **NAS 上的照片沒出現**：先確認 Finder 看得到；再檢查 `LR_FILM_LIBRARY_ROOT` 路徑（資料夾名稱尾端有空白時也要照抄）；設成自動執行的話，參考第 4 步的權限設定。
+- **LR film 會改動我的原始照片嗎？** 不會。原檔只讀取；修圖設定存在 LR film 自己的資料庫，輸出的 JPG 寫到 `LR_FILM_OUTPUT_ROOT`。

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 426" role="img" aria-labelledby="title description">
+  <title id="title">影片</title>
+  <desc id="description">尚未產生影片縮圖</desc>
+  <rect width="640" height="426" fill="#0c0b09"/>
+  <circle cx="320" cy="195" r="58" fill="#29251e" stroke="#e9b66a" stroke-width="3"/>
+  <path d="M301 161 301 229 354 195Z" fill="#e9b66a"/>
+  <text x="320" y="300" fill="#a9a398" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-size="24" text-anchor="middle">MP4</text>
+</svg>

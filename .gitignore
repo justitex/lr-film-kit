@@ -1,0 +1,37 @@
+*.ARW
+*.DNG
+*.dcp
+*.jpg
+*.JPG
+/cache/
+.env
+.lr-film-private.env
+.DS_Store
+.lr-film-data/
+/adobe-snapshot*.json
+/lightroom-inventory*.json
+/nas-inventory*.json
+/migration-report*.json
+/album-manifest*.json
+/album-resolution*.json
+/albums.json
+/scripts/LR-film-校準/
+/lens profile/
+# 照片與影片一律不進 repo（App 圖示除外）
+*.jpeg
+*.JPEG
+*.png
+*.PNG
+*.heic
+*.HEIC
+*.heif
+*.HEIF
+*.tif
+*.tiff
+*.TIF
+*.TIFF
+*.mp4
+*.MP4
+*.mov
+*.MOV
+!public/icons/*.png

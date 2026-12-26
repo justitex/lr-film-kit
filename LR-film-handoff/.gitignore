@@ -1,0 +1,5 @@
+samples/
+validation/
+local-profiles/
+outputs/
+.DS_Store

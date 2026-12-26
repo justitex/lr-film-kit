@@ -1,0 +1,17 @@
+{
+  "name": "lr-film",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test",
+    "inventory": "node scripts/lightroom-inventory.js",
+    "appdata": "node scripts/appdata-backup.js",
+    "startup-check": "node scripts/startup-recovery.js",
+    "setup-camera-profiles": "node scripts/setup-camera-profiles.js"
+  }
+}
