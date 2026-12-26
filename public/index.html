@@ -9,7 +9,7 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-    <link rel="stylesheet" href="/styles.css?v=93">
+    <link rel="stylesheet" href="/styles.css?v=94">
   </head>
   <body>
     <header class="topbar">
@@ -1279,6 +1279,7 @@
           <label class="pref-row"><span>影片預設靜音</span><input id="pref-video-muted" type="checkbox"></label>
           <label class="pref-row"><span>檢視大圖時顯示底片帶</span><input id="pref-viewer-strip" type="checkbox"></label>
           </div>
+          <div class="pref-row"><span>新手教學</span><button id="pref-open-tour" type="button">重新開啟</button></div>
         </section>
 
         <section class="pref-panel" data-pref-panel="shortcuts" role="tabpanel" hidden>
@@ -1395,6 +1396,25 @@
       </form>
     </dialog>
 
-    <script type="module" src="/app.js?v=116"></script>
+    <dialog id="tour-dialog" class="sheet-dialog tour-dialog" aria-labelledby="tour-title">
+      <form method="dialog" class="sheet-form">
+        <div class="tour-head">
+          <span id="tour-step-count" class="tour-count"></span>
+          <button id="tour-skip" type="button" class="memory-close">略過</button>
+        </div>
+        <div class="tour-body" aria-live="polite">
+          <div id="tour-icon" class="tour-icon" aria-hidden="true"></div>
+          <h2 id="tour-title"></h2>
+          <div id="tour-text" class="tour-text"></div>
+        </div>
+        <div id="tour-dots" class="tour-dots" aria-hidden="true"></div>
+        <div class="tour-actions">
+          <button id="tour-prev" type="button">上一步</button>
+          <button id="tour-next" type="button" class="primary-action">下一步</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/app.js?v=118"></script>
   </body>
 </html>

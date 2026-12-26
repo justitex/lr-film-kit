@@ -1330,3 +1330,23 @@ dialog.preferences-dialog .memory-head { flex: none; }
 .pref-panel .shortcuts-grid section { min-width: 0; }
 .pref-panel .shortcuts-grid dl { grid-template-columns: minmax(8.5rem, max-content) minmax(0, 1fr); gap: .45rem .9rem; }
 .pref-panel .shortcuts-grid dt { white-space: normal; }
+
+/* 新手教學 (D-105): same size on every step, fits any screen. */
+dialog.tour-dialog { box-sizing: border-box; width: min(calc(100vw - 1.5rem), 28rem); height: min(30rem, calc(100dvh - 1.5rem)); max-height: none; padding: 0; overflow: hidden; }
+dialog.tour-dialog > .sheet-form { box-sizing: border-box; display: flex; flex-direction: column; gap: .8rem; height: 100%; padding: 1.1rem 1.2rem max(1.1rem, env(safe-area-inset-bottom)); }
+.tour-head { display: flex; align-items: center; justify-content: space-between; flex: none; }
+.tour-count { color: var(--muted); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.tour-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: grid; align-content: start; gap: .7rem; }
+.tour-icon { display: grid; place-items: center; width: 3.2rem; height: 3.2rem; border: 1px solid #80613a; border-radius: .9rem; background: #463522; color: var(--accent); font-size: 1.5rem; }
+.tour-body h2 { margin: 0; font-size: 1.2rem; font-weight: 650; }
+.tour-text { display: grid; gap: .55rem; color: var(--muted); font-size: .88rem; line-height: 1.6; }
+.tour-text p { margin: 0; }
+.tour-text ul { display: grid; gap: .4rem; margin: 0; padding-left: 1.1rem; }
+.tour-text strong { color: var(--ink); font-weight: 600; }
+.tour-text kbd { border: 1px solid var(--line); border-radius: .3rem; background: #26231f; padding: 0 .3rem; color: var(--ink); font-size: .78rem; }
+.tour-dots { display: flex; justify-content: center; gap: .4rem; flex: none; }
+.tour-dots span { width: .45rem; height: .45rem; border-radius: 50%; background: var(--line); }
+.tour-dots span.active { width: 1.2rem; border-radius: 999px; background: var(--accent); }
+.tour-actions { display: grid; grid-template-columns: 1fr 1.6fr; gap: .6rem; flex: none; }
+.tour-actions button { min-height: 2.6rem; }
+.tour-actions button:disabled { visibility: hidden; }

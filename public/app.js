@@ -10702,3 +10702,131 @@ prefEls.open?.addEventListener('click', loadLrc);
 document.addEventListener('keydown', (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key === ',' && !event.altKey) loadLrc();
 });
+
+// ---- 新手教學 (D-105) -----------------------------------------------------
+// Shown once on a device's first visit; 設定 → 顯示與操作 → 新手教學 reopens it.
+const TOUR_KEY = 'lr-film-tour-done';
+const tourEls = {
+  dialog: document.querySelector('#tour-dialog'),
+  count: document.querySelector('#tour-step-count'),
+  icon: document.querySelector('#tour-icon'),
+  title: document.querySelector('#tour-title'),
+  text: document.querySelector('#tour-text'),
+  dots: document.querySelector('#tour-dots'),
+  prev: document.querySelector('#tour-prev'),
+  next: document.querySelector('#tour-next'),
+  skip: document.querySelector('#tour-skip'),
+};
+const touchFirst = matchMedia('(pointer: coarse)').matches;
+const tourAppName = () => document.title.trim() || 'LR film';
+const TOUR_STEPS = [
+  {
+    icon: '◎',
+    title: () => `歡迎使用 ${tourAppName()}`,
+    html: () => `<p>在瀏覽器裡瀏覽 NAS 上的照片、挑片、編修 RAW，手機、平板、電腦都能用。</p>
+      <p><strong>原始照片是唯讀的</strong>：${tourAppName()} 不會刪除、搬移或改名任何原始檔，所有標記和編修都另外存。</p>
+      <p>接下來用幾頁簡單介紹，隨時可以按「略過」。</p>`,
+  },
+  {
+    icon: '▦',
+    title: () => '找照片',
+    html: () => `<ul>
+      <li><strong>相片目錄</strong>：${touchFirst ? '點上方「相片目錄」方塊' : '左側欄'}選資料夾，並用格式、相機、星等、旗幟等條件篩選。</li>
+      <li><strong>時段</strong>：把一個資料夾依拍攝時間分段，快速跳到某一段。</li>
+      <li><strong>縮圖大小</strong>：下方工具列的滑桿${touchFirst ? '，或雙指捏合' : '，或 <kbd>+</kbd> <kbd>−</kbd>'}。</li>
+    </ul>`,
+  },
+  {
+    icon: '★',
+    title: () => '挑片',
+    html: () => `<p>點一張照片放大檢視，${touchFirst ? '左右滑動' : '用 <kbd>←</kbd> <kbd>→</kbd>'}換下一張。</p>
+      <ul>
+        <li><strong>旗幟</strong>：精選／淘汰候選${touchFirst ? '' : '（<kbd>P</kbd>／<kbd>X</kbd>）'}</li>
+        <li><strong>星等</strong>：1–5 星${touchFirst ? '' : '（<kbd>1</kbd>–<kbd>5</kbd>）'}；<strong>色標</strong>：紅黃綠藍紫${touchFirst ? '' : '（<kbd>6</kbd>–<kbd>9</kbd>）'}</li>
+      </ul>
+      <p>${touchFirst ? '照片下方的按鈕就能標記' : '多選後也能一次標好幾張'}。淘汰的照片只是先隱藏，30 天內都能復原。</p>`,
+  },
+  {
+    icon: '◐',
+    title: () => '編修',
+    html: () => `<p>RAW 照片可以按「<strong>編修</strong>」：套用相機風格或自己存的風格，再調白平衡、曝光、色彩、裁切。</p>
+      <ul>
+        <li>${touchFirst ? '長按照片' : '按住 <kbd>\\</kbd>'}可以暫看編修前。</li>
+        <li>編修只存成設定，不會改原始檔；需要時再輸出成 JPEG。</li>
+        <li>風格可以匯出成 XMP，給 Lightroom 使用。</li>
+      </ul>`,
+  },
+  {
+    icon: '⚙︎',
+    title: () => '工作與設定',
+    html: () => `<ul>
+      <li><strong>工作</strong>：看掃描、輸出、分析等背景工作的進度。</li>
+      <li><strong>設定</strong>${touchFirst ? '（右上角 ⚙︎）' : '（<kbd>⌘</kbd>/<kbd>Ctrl</kbd>＋<kbd>,</kbd>）'}：顯示方式、手勢與快捷鍵、快取、照片來源狀態、LRC 星等匯入、清理淘汰照片。</li>
+    </ul>
+    <p>想再看一次這份教學：<strong>設定 → 顯示與操作 → 新手教學</strong>。</p>`,
+  },
+];
+let tourStep = 0;
+
+function renderTour() {
+  const step = TOUR_STEPS[tourStep];
+  const last = tourStep === TOUR_STEPS.length - 1;
+  tourEls.count.textContent = `${tourStep + 1} / ${TOUR_STEPS.length}`;
+  tourEls.icon.textContent = step.icon;
+  tourEls.title.textContent = step.title();
+  tourEls.text.innerHTML = step.html();
+  tourEls.dots.replaceChildren(...TOUR_STEPS.map((_, index) => {
+    const dot = document.createElement('span');
+    if (index === tourStep) dot.className = 'active';
+    return dot;
+  }));
+  tourEls.prev.disabled = tourStep === 0;
+  tourEls.next.textContent = last ? '開始使用' : '下一步';
+  tourEls.skip.hidden = last;
+  tourEls.text.parentElement.scrollTop = 0;
+}
+
+function markTourDone() {
+  try { localStorage.setItem(TOUR_KEY, '1'); } catch { /* per device */ }
+}
+
+function openTour() {
+  tourStep = 0;
+  renderTour();
+  if (!tourEls.dialog.open) tourEls.dialog.showModal();
+  tourEls.next.focus();
+}
+
+function closeTour() {
+  markTourDone();
+  if (tourEls.dialog.open) tourEls.dialog.close();
+}
+
+tourEls.next?.addEventListener('click', () => {
+  if (tourStep === TOUR_STEPS.length - 1) return closeTour();
+  tourStep += 1;
+  renderTour();
+});
+tourEls.prev?.addEventListener('click', () => {
+  if (tourStep === 0) return;
+  tourStep -= 1;
+  renderTour();
+});
+tourEls.skip?.addEventListener('click', closeTour);
+tourEls.dialog?.addEventListener('close', markTourDone);
+tourEls.dialog?.addEventListener('keydown', (event) => {
+  // Keep the gallery's own arrow / letter shortcuts out of the tour.
+  if (event.key === 'ArrowRight') { event.preventDefault(); tourEls.next.click(); }
+  else if (event.key === 'ArrowLeft') { event.preventDefault(); tourEls.prev.click(); }
+  if (event.key !== 'Escape' && event.key !== 'Tab' && event.key !== 'Enter' && event.key !== ' ') event.stopPropagation();
+});
+document.querySelector('#pref-open-tour')?.addEventListener('click', () => {
+  prefEls.dialog.close();
+  openTour();
+});
+
+let tourSeen = false;
+try { tourSeen = localStorage.getItem(TOUR_KEY) === '1'; } catch { tourSeen = true; }
+if (!tourSeen && tourEls.dialog && !document.querySelector('dialog[open]')) setTimeout(() => {
+  if (!document.querySelector('dialog[open]')) openTour();
+}, 600);
