@@ -1227,3 +1227,25 @@ dialog.survey-dialog::backdrop { background: #000; }
 @media (min-width: 651px) { dialog.canvas-full .viewer-body { grid-template-areas: "stage" !important; grid-template-rows: minmax(0, 1fr) !important; } }
 
 /* AI 助手 (D-097) */
+
+/* 偏好設定 */
+dialog.preferences-dialog { width: min(calc(100vw - 1.5rem), 40rem); }
+.pref-tabs { display: flex; flex-wrap: wrap; gap: .3rem; margin-bottom: .6rem; }
+.pref-tabs button { padding: .35rem .65rem; font-size: .75rem; border-radius: 999px; }
+.pref-tabs button[aria-selected="true"] { border-color: var(--accent); background: #463522; color: var(--text, inherit); }
+.pref-panel { display: grid; gap: .55rem; }
+.pref-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; font-size: .82rem; }
+.pref-row > span { flex: 1; }
+.pref-row input[type="range"] { flex: 1; max-width: 12rem; }
+.pref-row input[type="number"], .pref-row select { max-width: 12rem; }
+.pref-row output { min-width: 3.5rem; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pref-confirm { justify-content: flex-start; align-items: flex-start; }
+.pref-confirm span { color: var(--muted); font-size: .78rem; line-height: 1.5; }
+.pref-list { display: grid; grid-template-columns: max-content 1fr; gap: .3rem .9rem; margin: 0; font-size: .78rem; }
+.pref-list dt { color: var(--muted); }
+.pref-list dd { margin: 0; overflow-wrap: anywhere; }
+.pref-list .pref-ok { color: #8fc77b; }
+.pref-list .pref-warn { color: #e0a040; }
+.pref-fieldset { display: grid; gap: .3rem; border: 1px solid var(--line); border-radius: .5rem; padding: .5rem .7rem; font-size: .8rem; }
+.pref-command { display: flex; gap: .5rem; align-items: center; }
+.pref-command code { flex: 1; overflow-x: auto; white-space: nowrap; padding: .35rem .5rem; border-radius: .35rem; background: #26231f; font-size: .72rem; }

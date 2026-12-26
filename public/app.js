@@ -10365,3 +10365,209 @@ document.addEventListener('keydown', (event) => {
   });
   elements.viewer.addEventListener('close', () => elements.viewer.classList.remove('clean-view'));
 })();
+
+// ---- 偏好設定 (D-101) ----------------------------------------------------
+// One place for the settings worth changing. Device settings reuse the same
+// setters (and storage keys) as the controls scattered around the app; server
+// settings are only the bounded cache limits; everything the .env file decides
+// is shown read-only.
+
+const prefEls = {
+  dialog: document.querySelector('#preferences-dialog'),
+  open: document.querySelector('#open-preferences'),
+  tabs: [...document.querySelectorAll('[data-pref-tab]')],
+  panels: [...document.querySelectorAll('[data-pref-panel]')],
+  thumbSize: document.querySelector('#pref-thumb-size'),
+  thumbSizeValue: document.querySelector('#pref-thumb-size-value'),
+  thumbFit: document.querySelector('#pref-thumb-fit'),
+  thumbInfo: document.querySelector('#pref-thumb-info'),
+  librarySort: document.querySelector('#pref-library-sort'),
+  includeSubfolders: document.querySelector('#pref-include-subfolders'),
+  showHints: document.querySelector('#pref-show-hints'),
+  autoAdvance: document.querySelector('#pref-auto-advance'),
+  histogram: document.querySelector('#pref-histogram'),
+  cropOverlay: document.querySelector('#pref-crop-overlay'),
+  videoMuted: document.querySelector('#pref-video-muted'),
+  viewerStrip: document.querySelector('#pref-viewer-strip'),
+  cacheMax: document.querySelector('#pref-cache-max'),
+  videoCacheMax: document.querySelector('#pref-video-cache-max'),
+  storageSave: document.querySelector('#pref-storage-save'),
+  storageStatus: document.querySelector('#pref-storage-status'),
+  folders: document.querySelector('#pref-folders'),
+  sources: document.querySelector('#pref-sources'),
+  access: document.querySelector('#pref-access'),
+  camera: document.querySelector('#pref-camera'),
+  rejects: document.querySelector('#pref-rejects'),
+  trashUnderstand: document.querySelector('#pref-trash-understand'),
+  trashDownload: document.querySelector('#pref-trash-download'),
+  trashCommand: document.querySelector('#pref-trash-command'),
+  trashCopy: document.querySelector('#pref-trash-copy'),
+  about: document.querySelector('#pref-about'),
+};
+
+function showPrefTab(name) {
+  for (const tab of prefEls.tabs) tab.setAttribute('aria-selected', String(tab.dataset.prefTab === name));
+  for (const panel of prefEls.panels) panel.hidden = panel.dataset.prefPanel !== name;
+}
+
+function prefList(target, rows) {
+  target.replaceChildren(...rows.flatMap(([term, value, tone]) => {
+    const dt = Object.assign(document.createElement('dt'), { textContent: term });
+    const dd = Object.assign(document.createElement('dd'), { textContent: value });
+    if (tone) dd.className = tone === 'ok' ? 'pref-ok' : 'pref-warn';
+    return [dt, dd];
+  }));
+}
+
+function fillDevicePreferences() {
+  prefEls.thumbSize.value = String(thumbSize);
+  prefEls.thumbSizeValue.textContent = `${thumbSize}px`;
+  prefEls.thumbFit.value = elements.gallery.classList.contains('fit-contain') ? 'contain' : 'cover';
+  prefEls.thumbInfo.checked = !elements.gallery.classList.contains('info-hidden');
+  if (!prefEls.librarySort.options.length) {
+    prefEls.librarySort.append(...[...elements.librarySort.options].map((option) => new Option(option.textContent, option.value)));
+  }
+  prefEls.librarySort.value = elements.librarySort.value;
+  prefEls.includeSubfolders.checked = elements.includeSubfolders.checked;
+  prefEls.showHints.checked = document.body.classList.contains('show-hints');
+  prefEls.autoAdvance.checked = autoAdvance();
+  prefEls.histogram.checked = histogramOpen;
+  if (!prefEls.cropOverlay.options.length) {
+    prefEls.cropOverlay.append(...[...elements.cropOverlayMode.options].map((option) => new Option(option.textContent, option.value)));
+  }
+  prefEls.cropOverlay.value = cropOverlayMode;
+  try { prefEls.videoMuted.checked = localStorage.getItem('lr-film-video-muted') === 'true'; } catch { prefEls.videoMuted.checked = false; }
+  prefEls.viewerStrip.checked = !elements.viewer.classList.contains('strip-collapsed');
+}
+
+function formatMb(mb) {
+  return mb >= 1024 ? `${(mb / 1024).toFixed(mb % 1024 ? 1 : 0)} GB` : `${mb} MB`;
+}
+
+async function loadServerPreferences() {
+  const data = await requestJson('/api/preferences');
+  prefEls.cacheMax.value = String(data.editable.cacheMaxMb);
+  prefEls.videoCacheMax.value = String(data.editable.videoCacheMaxMb);
+  prefList(prefEls.folders, [
+    ['索引與設定', data.folders.data],
+    ['快取', data.folders.cache],
+    ['輸出', data.folders.output],
+    ['風格收件', data.folders.styleInbox],
+    ['設定備份', data.folders.backup ?? '未設定', data.folders.backup ? null : 'warn'],
+  ]);
+  prefList(prefEls.sources, data.sources.map((source) => [source.name, `${source.online ? '在線' : '離線'}・${source.path}`, source.online ? 'ok' : 'warn']));
+  prefList(prefEls.access, [
+    ['本機埠號', String(data.access.port)],
+    ['Tailscale 入口', data.access.tailscale ? '已設定' : '未設定（只能在這台主機開啟）', data.access.tailscale ? 'ok' : null],
+    ['允許的 Tailscale 帳號', data.access.tailscale ? `${data.access.allowedLogins} 個` : '—'],
+    ['密碼頁', data.access.passwordGate ? '開啟' : '關閉（只靠 Tailscale 帳號檢查）'],
+    ['分享連結', data.access.shareLinks ? '已啟用' : '未啟用'],
+  ]);
+  prefList(prefEls.camera, data.cameraProfiles.map((camera) => [
+    camera.model,
+    camera.missing.length ? `有 ${camera.available.join(' ') || '（無）'}；缺 ${camera.missing.join(' ')}` : `完整（${camera.available.join(' ')}）`,
+    camera.missing.length ? 'warn' : 'ok',
+  ]));
+  prefList(prefEls.rejects, [
+    ['隔離中', `${data.rejects.quarantined.toLocaleString()} 張`],
+    ['已滿 30 天', `${data.rejects.eligible.toLocaleString()} 張`],
+  ]);
+  prefList(prefEls.about, [
+    ['名稱', data.appName],
+    ['版本', data.version],
+    ['介面版本', (await caches.keys().catch(() => [])).find((key) => key.startsWith('lr-film-shell-')) ?? '—'],
+    ['原始照片', '唯讀：LR film 不會刪除、搬移或改名'],
+  ]);
+}
+
+async function openPreferences() {
+  fillDevicePreferences();
+  statusText(prefEls.storageStatus, '');
+  prefEls.trashUnderstand.checked = false;
+  prefEls.trashDownload.disabled = true;
+  if (!prefEls.dialog.open) prefEls.dialog.showModal();
+  try {
+    await loadServerPreferences();
+  } catch (error) {
+    statusText(prefEls.storageStatus, `讀取主機設定失敗：${error.message}`, { warn: true });
+  }
+}
+
+prefEls.open?.addEventListener('click', openPreferences);
+for (const tab of prefEls.tabs) tab.addEventListener('click', () => showPrefTab(tab.dataset.prefTab));
+document.addEventListener('keydown', (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key === ',' && !event.altKey) {
+    event.preventDefault();
+    openPreferences();
+  }
+});
+
+prefEls.thumbSize?.addEventListener('input', () => {
+  setThumbSize(Number(prefEls.thumbSize.value));
+  prefEls.thumbSizeValue.textContent = `${prefEls.thumbSize.value}px`;
+});
+prefEls.thumbFit?.addEventListener('change', () => setThumbFit(prefEls.thumbFit.value));
+prefEls.thumbInfo?.addEventListener('change', () => setThumbInfo(prefEls.thumbInfo.checked));
+prefEls.librarySort?.addEventListener('change', () => {
+  elements.librarySort.value = prefEls.librarySort.value;
+  elements.librarySort.dispatchEvent(new Event('change'));
+});
+prefEls.includeSubfolders?.addEventListener('change', () => {
+  elements.includeSubfolders.checked = prefEls.includeSubfolders.checked;
+  elements.includeSubfolders.dispatchEvent(new Event('change'));
+});
+prefEls.showHints?.addEventListener('change', () => {
+  applyHints(prefEls.showHints.checked);
+  storeJson('lr-film-show-hints', prefEls.showHints.checked);
+});
+prefEls.autoAdvance?.addEventListener('change', () => setAutoAdvance(prefEls.autoAdvance.checked));
+prefEls.histogram?.addEventListener('change', () => setHistogramOpen(prefEls.histogram.checked));
+prefEls.cropOverlay?.addEventListener('change', () => setCropOverlayMode(prefEls.cropOverlay.value));
+prefEls.videoMuted?.addEventListener('change', () => {
+  try { localStorage.setItem('lr-film-video-muted', String(prefEls.videoMuted.checked)); } catch { /* per device */ }
+  elements.viewerVideo.muted = prefEls.videoMuted.checked;
+});
+prefEls.viewerStrip?.addEventListener('change', () => setStripOpen(prefEls.viewerStrip.checked));
+
+prefEls.storageSave?.addEventListener('click', async () => {
+  try {
+    const body = { cacheMaxMb: Number(prefEls.cacheMax.value), videoCacheMaxMb: Number(prefEls.videoCacheMax.value) };
+    const data = await requestJson('/api/preferences', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    statusText(prefEls.storageStatus, `已儲存：預覽 ${formatMb(data.editable.cacheMaxMb)}、影片 ${formatMb(data.editable.videoCacheMaxMb)}`);
+  } catch (error) {
+    statusText(prefEls.storageStatus, `無法儲存：${error.message}`, { warn: true });
+  }
+});
+
+function trashScope() {
+  return document.querySelector('input[name="pref-trash-scope"]:checked')?.value === 'all' ? 'all' : 'eligible';
+}
+
+function trashFileName() {
+  return `lr-film-trash-list-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}.json`;
+}
+
+prefEls.trashUnderstand?.addEventListener('change', () => { prefEls.trashDownload.disabled = !prefEls.trashUnderstand.checked; });
+prefEls.trashDownload?.addEventListener('click', () => {
+  if (!prefEls.trashUnderstand.checked) return;
+  const link = Object.assign(document.createElement('a'), {
+    href: `/api/reject-review/trash-list?scope=${trashScope()}`, download: trashFileName(),
+  });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  prefEls.trashCommand.textContent = `node scripts/trash-rejected.js ~/Downloads/${trashFileName()}`;
+  prefEls.trashUnderstand.checked = false;
+  prefEls.trashDownload.disabled = true;
+  showToast('已下載待刪清單；還沒有任何檔案被搬動');
+});
+prefEls.trashCopy?.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(prefEls.trashCommand.textContent);
+    showToast('已複製指令');
+  } catch {
+    showToast('無法複製，請手動選取指令');
+  }
+});

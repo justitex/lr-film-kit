@@ -9,7 +9,7 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-    <link rel="stylesheet" href="/styles.css?v=88">
+    <link rel="stylesheet" href="/styles.css?v=89">
   </head>
   <body>
     <header class="topbar">
@@ -22,6 +22,7 @@
           <div id="activity-panel" class="activity-panel" role="status" aria-live="polite"></div>
         </details>
         <button id="refresh" type="button">重新掃描</button>
+        <button id="open-preferences" type="button" title="偏好設定（⌘,）" aria-label="偏好設定">⚙︎</button>
         <button id="lock-app" type="button" hidden title="登出並回到密碼頁">鎖定</button>
       </div>
       <div class="topbar-alerts">
@@ -1304,6 +1305,82 @@
       </form>
     </dialog>
 
-    <script type="module" src="/app.js?v=112"></script>
+    <dialog id="preferences-dialog" class="sheet-dialog preferences-dialog" aria-labelledby="preferences-title">
+      <form method="dialog" class="sheet-form">
+        <div class="memory-head">
+          <h2 id="preferences-title">偏好設定</h2>
+          <button value="cancel" class="memory-close" formnovalidate>關閉</button>
+        </div>
+        <div class="pref-tabs" role="tablist" aria-label="偏好設定分類">
+          <button type="button" role="tab" data-pref-tab="display" aria-selected="true">顯示與操作</button>
+          <button type="button" role="tab" data-pref-tab="storage" aria-selected="false">快取</button>
+          <button type="button" role="tab" data-pref-tab="sources" aria-selected="false">照片來源</button>
+          <button type="button" role="tab" data-pref-tab="access" aria-selected="false">連線與安全</button>
+          <button type="button" role="tab" data-pref-tab="camera" aria-selected="false">相機風格</button>
+          <button type="button" role="tab" data-pref-tab="rejects" aria-selected="false">淘汰照片</button>
+          <button type="button" role="tab" data-pref-tab="about" aria-selected="false">關於</button>
+        </div>
+
+        <section class="pref-panel" data-pref-panel="display" role="tabpanel">
+          <p class="sheet-note">只影響這台裝置的瀏覽器，立即生效。</p>
+          <label class="pref-row"><span>縮圖大小</span><input id="pref-thumb-size" type="range" min="100" max="720" step="10"><output id="pref-thumb-size-value"></output></label>
+          <label class="pref-row"><span>縮圖畫面</span><select id="pref-thumb-fit"><option value="contain">顯示完整畫面</option><option value="cover">填滿格子</option></select></label>
+          <label class="pref-row"><span>縮圖下方顯示檔名與拍攝資訊</span><input id="pref-thumb-info" type="checkbox"></label>
+          <label class="pref-row"><span>預設排序</span><select id="pref-library-sort"></select></label>
+          <label class="pref-row"><span>瀏覽資料夾時包含子資料夾</span><input id="pref-include-subfolders" type="checkbox"></label>
+          <label class="pref-row"><span>顯示操作說明</span><input id="pref-show-hints" type="checkbox"></label>
+          <label class="pref-row"><span>標記後自動跳到下一張</span><input id="pref-auto-advance" type="checkbox"></label>
+          <label class="pref-row"><span>編修時顯示直方圖</span><input id="pref-histogram" type="checkbox"></label>
+          <label class="pref-row"><span>裁切參考線</span><select id="pref-crop-overlay"></select></label>
+          <label class="pref-row"><span>影片預設靜音</span><input id="pref-video-muted" type="checkbox"></label>
+          <label class="pref-row"><span>檢視大圖時顯示底片帶</span><input id="pref-viewer-strip" type="checkbox"></label>
+        </section>
+
+        <section class="pref-panel" data-pref-panel="storage" role="tabpanel" hidden>
+          <p class="sheet-note">快取可以隨時重建；超過上限時會先清掉最久沒用的預覽。存在這台主機，所有裝置共用。</p>
+          <label class="pref-row"><span>預覽快取上限（MB）</span><input id="pref-cache-max" type="number" min="256" max="1048576" step="256" inputmode="numeric"></label>
+          <label class="pref-row"><span>影片代理快取上限（MB）</span><input id="pref-video-cache-max" type="number" min="256" max="1048576" step="256" inputmode="numeric"></label>
+          <button id="pref-storage-save" type="button" class="primary-action">儲存</button>
+          <p id="pref-storage-status" class="sheet-note" aria-live="polite"></p>
+          <dl id="pref-folders" class="pref-list"></dl>
+        </section>
+
+        <section class="pref-panel" data-pref-panel="sources" role="tabpanel" hidden>
+          <p class="sheet-note">照片來源只讀取、不會被修改。為了安全，來源只能在主機的設定檔（<code>.lr-film-*.env</code>）裡改，改完重新啟動服務。</p>
+          <dl id="pref-sources" class="pref-list"></dl>
+        </section>
+
+        <section class="pref-panel" data-pref-panel="access" role="tabpanel" hidden>
+          <p class="sheet-note">連線與密碼設定只能在主機的設定檔裡改（<code>LR_FILM_TAILSCALE_*</code>、<code>LR_FILM_PASSWORD_GATE</code>、<code>LR_FILM_SHARE_*</code>），改完重新啟動服務。</p>
+          <dl id="pref-access" class="pref-list"></dl>
+        </section>
+
+        <section class="pref-panel" data-pref-panel="camera" role="tabpanel" hidden>
+          <p class="sheet-note">相機風格來自你自己 Adobe 軟體裡的 Camera Matching 描述檔。缺少時，在主機執行 <code>node scripts/setup-camera-profiles.js</code>，再重新啟動服務。</p>
+          <dl id="pref-camera" class="pref-list"></dl>
+        </section>
+
+        <section class="pref-panel" data-pref-panel="rejects" role="tabpanel" hidden>
+          <p class="sheet-note"><strong>LR film 不會刪除、搬移或改名任何原始照片。</strong>「已刪除（隔離中）」只是在 LR film 裡隱藏，30 天內可復原。要真的清掉，先在這裡下載待刪清單，再到主機的終端機執行腳本：腳本會先列出檔案，經兩次確認後搬到照片資料夾旁的 <code>_LR-film-待刪</code> 資料夾（可還原），確定不要再自己刪掉那個資料夾。</p>
+          <dl id="pref-rejects" class="pref-list"></dl>
+          <fieldset class="pref-fieldset">
+            <legend>清單範圍</legend>
+            <label><input type="radio" name="pref-trash-scope" value="eligible" checked> 只含隔離已滿 30 天的（建議）</label>
+            <label><input type="radio" name="pref-trash-scope" value="all"> 全部隔離中的</label>
+          </fieldset>
+          <label class="pref-row pref-confirm"><input id="pref-trash-understand" type="checkbox"> <span>我了解：下載清單不會刪任何東西；之後在終端機執行腳本並確認兩次，檔案才會被搬走。</span></label>
+          <button id="pref-trash-download" type="button" disabled>下載待刪清單</button>
+          <p class="sheet-note">在主機的終端機、LR film 資料夾裡執行：</p>
+          <div class="pref-command"><code id="pref-trash-command">node scripts/trash-rejected.js ~/Downloads/lr-film-trash-list-日期.json</code><button id="pref-trash-copy" type="button">複製</button></div>
+          <p class="sheet-note">搬回原位：<code>node scripts/trash-rejected.js --restore &lt;批次資料夾&gt;</code></p>
+        </section>
+
+        <section class="pref-panel" data-pref-panel="about" role="tabpanel" hidden>
+          <dl id="pref-about" class="pref-list"></dl>
+        </section>
+      </form>
+    </dialog>
+
+    <script type="module" src="/app.js?v=113"></script>
   </body>
 </html>

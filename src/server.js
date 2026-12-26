@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, readFile, rm, stat, symlink } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat, symlink } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,7 +51,7 @@ import {
 } from './similarity-features.js';
 import { SimilarityAnalysisWorker, SimilarityJobStore } from './similarity-jobs.js';
 import {
-  adobeBaselineExposure, dcpPathFor, PrecisePreviewError, PrecisePreviewRenderer, supportsCameraProfile,
+  adobeBaselineExposure, dcpPathFor, PROFILE_FILES, PrecisePreviewError, PrecisePreviewRenderer, supportsCameraProfile,
 } from './precise-preview.js';
 import {
   asShotProfile, DEFAULT_RECIPE, normalizeRecipe, RecipeConflictError, RecipeStore,
@@ -64,6 +64,8 @@ import { MAX_PREVIEW_INPUT_BYTES, renderStylePreview, StylePreviewError } from '
 import { StyleNotFoundError, StyleStore, styleFromXmp, styleToXmp } from './styles.js';
 import { brandedStatic } from './branding.js';
 import { assertWritableFoldersOutsideLibraries } from './library-guard.js';
+import { PreferencesStore } from './preferences.js';
+import { buildTrashList } from './trash-list.js';
 import { applyStyleToRecipe, normalizeStyleAmount } from '../public/style-merge.js';
 import { parseByteRange, pruneVideoCache, VideoProxyManager } from './video-proxy.js';
 import {
@@ -79,6 +81,12 @@ const publicRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.
 assertWritableFoldersOutsideLibraries(config);
 
 await mkdir(config.dataRoot, { recursive: true });
+const MIB = 1024 * 1024;
+const preferences = new PreferencesStore(config.dataRoot, {
+  cacheMaxMb: Math.round(config.cacheMaxBytes / MIB),
+  videoCacheMaxMb: Math.round(config.videoCacheMaxBytes / MIB),
+});
+const packageVersion = JSON.parse(await readFile(path.join(config.projectRoot, 'package.json'), 'utf8')).version;
 if (config.cacheRoot !== config.dataRoot) {
   // An external cache disk must already be mounted. Stop instead of letting
   // recursive mkdir recreate the path on the internal disk.
@@ -562,11 +570,11 @@ function createCachePruneScheduler(prune, label) {
 }
 
 const scheduleJpegCachePrune = createCachePruneScheduler(
-  (keepPath) => pruneJpegCaches(mediaCacheDirectories(), config.cacheMaxBytes, keepPath),
+  (keepPath) => pruneJpegCaches(mediaCacheDirectories(), preferences.get().cacheMaxMb * MIB, keepPath),
   'JPEG',
 );
 const scheduleVideoCachePrune = createCachePruneScheduler(
-  (keepPath) => pruneVideoCache(videoProxies.outputRoot, config.videoCacheMaxBytes, keepPath),
+  (keepPath) => pruneVideoCache(videoProxies.outputRoot, preferences.get().videoCacheMaxMb * MIB, keepPath),
   'Video',
 );
 
@@ -1943,6 +1951,83 @@ async function handle(request, response) {
     const mediaId = url.searchParams.get('mediaId');
     if (mediaId && !catalog.get(mediaId)) return json(response, 404, { error: 'Media item not found' });
     return json(response, 200, { conflicts: markers.conflicts(mediaId) });
+  }
+
+  // 偏好設定: the few server settings that may change at run time, plus a
+  // read-only view of what the .lr-film-*.env file decides.
+  if (url.pathname === '/api/preferences' && (request.method === 'GET' || request.method === 'PUT')) {
+    if (request.method === 'PUT') {
+      try {
+        await preferences.update(await readJson(request, 16 * 1024));
+      } catch (error) {
+        if (error instanceof TypeError) return json(response, 400, { error: error.message });
+        throw error;
+      }
+    }
+    let profileFiles = new Set();
+    try {
+      profileFiles = new Set(await readdir(profileRoot));
+    } catch { /* no camera profiles yet */ }
+    const cameraProfiles = Object.entries(PROFILE_FILES).map(([model, looks]) => ({
+      model,
+      available: Object.entries(looks).filter(([, file]) => profileFiles.has(file)).map(([look]) => look),
+      missing: Object.entries(looks).filter(([, file]) => !profileFiles.has(file)).map(([look]) => look),
+    }));
+    const quarantined = markers.listRejectReviews('quarantined');
+    return json(response, 200, {
+      editable: preferences.get(),
+      appName: config.appName,
+      version: packageVersion,
+      sources: await Promise.all([
+        { name: '主要照片資料夾', path: config.libraryRoot },
+        ...config.extraSources.map((source) => ({ name: source.label, path: source.path })),
+      ].map(async (source) => ({ ...source, online: (await libraryStatus(source.path)).online }))),
+      folders: {
+        data: config.dataRoot, cache: config.cacheRoot, output: config.outputRoot,
+        backup: config.backupRoot ?? null, styleInbox: config.styleInboxRoot,
+      },
+      access: {
+        port: config.port,
+        tailscale: Boolean(config.tailscaleHostname),
+        allowedLogins: config.tailscaleAllowedLogins?.length ?? 0,
+        passwordGate: config.passwordGate,
+        shareLinks: Boolean(config.sharePort && config.shareBaseUrl),
+      },
+      cameraProfiles,
+      rejects: {
+        quarantined: quarantined.length,
+        eligible: markers.listRejectReviews('eligible').length,
+      },
+    });
+  }
+
+  // 待刪清單: names the quarantined rejects for scripts/trash-rejected.js. LR film
+  // itself never moves or deletes an original.
+  if (request.method === 'GET' && url.pathname === '/api/reject-review/trash-list') {
+    try {
+      const list = await buildTrashList({
+        reviews: markers.listRejectReviews('quarantined'),
+        resolve: (mediaId) => {
+          const item = catalog.get(mediaId);
+          return item?.relativePath ? { item, path: catalog.sourcePath(item) } : null;
+        },
+        roots: [{ name: 'library', path: config.libraryRoot }, ...config.extraSources.map((source) => ({ name: source.label, path: source.path }))],
+        scope: url.searchParams.get('scope') ?? 'eligible',
+        appName: config.appName,
+      });
+      const body = Buffer.from(`${JSON.stringify(list, null, 2)}\n`, 'utf8');
+      const stamp = list.createdAt.slice(0, 10).replaceAll('-', '');
+      response.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': body.length,
+        'Content-Disposition': `attachment; filename="lr-film-trash-list-${stamp}.json"`,
+        'Cache-Control': 'no-store',
+      });
+      return response.end(body);
+    } catch (error) {
+      if (error instanceof TypeError) return json(response, 400, { error: error.message });
+      throw error;
+    }
   }
 
   if (request.method === 'GET' && url.pathname === '/api/reject-review') {
