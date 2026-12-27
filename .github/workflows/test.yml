@@ -18,10 +18,15 @@ jobs:
         os: [macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    # Windows 伺服器尚未支援：這一列只用來列出移植要改的地方，失敗不會讓整次測試變紅。
+    continue-on-error: ${{ matrix.os == 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '26'
+      - name: Install ExifTool and FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install exiftool ffmpeg
       - run: node --version
       - run: npm test
