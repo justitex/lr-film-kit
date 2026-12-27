@@ -110,7 +110,7 @@ export class RawTherapeeExporter {
       }
       let local = { applied: false };
       if (this.localMasker && activeLocalMasks(job.recipe.masks).length) {
-        local = await this.localMasker.applyJpeg(temporary, job.recipe.masks);
+        local = await this.localMasker.applyJpeg(temporary, job.recipe.masks, { recipe: job.recipe, metadata });
       }
       await writeAndVerifyPhotoMetadata(
         this.exiftoolPath, source, temporary, job.options.stripLocation ? null : item.sourceGps,

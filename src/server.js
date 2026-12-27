@@ -2524,7 +2524,15 @@ async function handle(request, response) {
         return json(response, 400, { error: `尚未支援 ${metadata.Model || '未知相機'} 的即時預覽，無法使用 AI 遮罩` });
       }
       const base = await precisePreviews.renderLookBase(catalog, item, metadata);
-      const detected = await localMasker.previewMask(base, localMaskMatch[2]);
+      // 點選單一人物／物件 (D-110)：?x=&y= 是 RAW 底圖上的位置（0–1）。
+      let pick = null;
+      if (url.searchParams.has('x') || url.searchParams.has('y')) {
+        const x = Number(url.searchParams.get('x'));
+        const y = Number(url.searchParams.get('y'));
+        if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return json(response, 400, { error: 'x and y must be between 0 and 1' });
+        pick = { x, y };
+      }
+      const detected = await localMasker.previewMask(base, localMaskMatch[2], pick);
       const png = grayPng(detected.mask, detected.width, detected.height);
       response.writeHead(200, {
         ...securityHeaders,
@@ -2533,6 +2541,7 @@ async function handle(request, response) {
         'Cache-Control': 'private, no-cache',
         'X-Mask-Found': detected.found ? '1' : '0',
         'X-Mask-Coverage': String(Math.round(detected.coverage * 1000) / 1000),
+        'X-Mask-Instances': String(detected.instances ?? 0),
       });
       return response.end(png);
     } catch (error) {

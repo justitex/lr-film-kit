@@ -122,7 +122,7 @@ export class IphonePhotoExporter {
             );
           }
           if (this.localMasker && activeLocalMasks(job.recipe.masks).length) {
-            await this.localMasker.applyJpeg(temporaryOutput, job.recipe.masks);
+            await this.localMasker.applyJpeg(temporaryOutput, job.recipe.masks, { recipe: job.recipe, metadata });
           }
         } finally {
           // The work directory is published as-is, so never leave the DCP in it.

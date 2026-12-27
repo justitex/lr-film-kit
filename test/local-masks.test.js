@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { inflateSync } from 'node:zlib';
 import {
-  activeLocalMasks, applyLocalLayers, featherRadius, guidedFilter, LOCAL_MASK_LIMIT, localAdjustPixel,
-  maskWeights, newLocalMask, normalizeLocalMasks, refineMask,
+  activeLocalMasks, applyLocalLayers, composeMaskParts, featherRadius, gradientWeight, guidedFilter, LOCAL_MASK_LIMIT,
+  localAdjustPixel, MASK_COMPONENT_LIMIT, maskPartsLabel, maskWeights, newLocalMask, newMaskComponent, normalizeLocalMask,
+  normalizeLocalMasks, outputMapping, refineMask, resampleMask,
 } from '../public/local-adjust.js';
 import { grayPng, jpegSize, LocalMasker } from '../src/local-masks.js';
 import { normalizeRecipe, RecipeStore } from '../src/recipes.js';
@@ -12,7 +13,9 @@ const ZERO = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, temperature:
 
 test('normalizes AI masks and rejects bad ones', () => {
   const mask = newLocalMask('person', 'a1');
-  assert.deepEqual(mask, { id: 'a1', kind: 'person', enabled: true, invert: false, feather: 20, ...ZERO });
+  assert.deepEqual(mask, {
+    id: 'a1', components: [{ kind: 'person', mode: 'add', pick: null }], enabled: true, invert: false, feather: 20, ...ZERO,
+  });
   assert.deepEqual(normalizeLocalMasks(undefined), []);
   assert.throws(() => normalizeLocalMasks([{ id: 'a1', kind: 'sky' }]));
   assert.throws(() => normalizeLocalMasks([{ id: 'A!', kind: 'person' }]));
@@ -104,4 +107,98 @@ test('a recipe without active masks never touches the JPEG', async () => {
   });
   assert.deepEqual(await masker.applyJpeg('/nonexistent/a.jpg', []), { applied: false, masks: [] });
   assert.deepEqual(await masker.applyJpeg('/nonexistent/a.jpg', [newLocalMask('person', 'a')]), { applied: false, masks: [] });
+});
+
+test('first-phase masks migrate to one part; parts are validated', () => {
+  const old = normalizeLocalMask({ id: 'a1', kind: 'subject', exposure: 0.5 });
+  assert.deepEqual(old.components, [{ kind: 'subject', mode: 'add', pick: null }]);
+  assert.equal(old.kind, undefined);
+  assert.equal(old.exposure, 0.5);
+  // The first part is always "add", whatever was stored.
+  const mixed = normalizeLocalMask({ id: 'b', components: [
+    { kind: 'subject', mode: 'subtract' },
+    { kind: 'person', mode: 'subtract', pick: { x: 0.4, y: 0.6 } },
+    { kind: 'linear', mode: 'intersect', x1: 0.5, y1: 0, x2: 0.5, y2: 0.6 },
+  ] });
+  assert.deepEqual(mixed.components.map((part) => part.mode), ['add', 'subtract', 'intersect']);
+  assert.equal(maskPartsLabel(mixed), '主體 − 人物（點選） ∩ 線性漸層');
+  assert.throws(() => normalizeLocalMask({ id: 'c', components: [] }));
+  assert.throws(() => normalizeLocalMask({ id: 'c', components: [{ kind: 'sky' }] }));
+  assert.throws(() => normalizeLocalMask({ id: 'c', components: [{ kind: 'person', pick: { x: 1.5, y: 0 } }] }));
+  assert.throws(() => normalizeLocalMask({ id: 'c', components: [{ kind: 'linear', x1: 0.5, y1: 0.5, x2: 0.5, y2: 0.5 }] }));
+  assert.throws(() => normalizeLocalMask({ id: 'c', components: [{ kind: 'person' }, { kind: 'subject', mode: 'xor' }] }));
+  assert.throws(() => normalizeLocalMask({ id: 'c', components: Array.from({ length: MASK_COMPONENT_LIMIT + 1 }, () => ({ kind: 'person' })) }));
+  assert.deepEqual(newMaskComponent('radial', 'subtract'), { kind: 'radial', mode: 'subtract', cx: 0.5, cy: 0.5, rx: 0.25, ry: 0.25 });
+});
+
+test('gradients fade the right way and parts combine as add, subtract and intersect', () => {
+  const linear = { kind: 'linear', x1: 0.5, y1: 0.2, x2: 0.5, y2: 0.8 };
+  assert.equal(gradientWeight(linear, 0.3, 0.1), 1);
+  assert.equal(gradientWeight(linear, 0.3, 0.9), 0);
+  assert.ok(Math.abs(gradientWeight(linear, 0.9, 0.5) - 0.5) < 1e-9);
+  const radial = { kind: 'radial', cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.2 };
+  assert.equal(gradientWeight(radial, 0.5, 0.55), 1);
+  assert.equal(gradientWeight(radial, 0.9, 0.5), 0);
+  const width = 4; const height = 1;
+  const a = new Float32Array([1, 1, 0, 0]);
+  const b = new Float32Array([0, 1, 1, 0]);
+  const parts = (mode) => [{ kind: 'subject', mode: 'add', pick: null }, { kind: 'person', mode, pick: null }];
+  assert.deepEqual([...composeMaskParts(parts('add'), width, height, [a, b])], [1, 1, 1, 0]);
+  assert.deepEqual([...composeMaskParts(parts('subtract'), width, height, [a, b])], [1, 0, 0, 0]);
+  assert.deepEqual([...composeMaskParts(parts('intersect'), width, height, [a, b])], [0, 1, 0, 0]);
+  // An AI part that found nothing counts as empty.
+  assert.deepEqual([...composeMaskParts(parts('subtract'), width, height, [a, null])], [1, 1, 0, 0]);
+  const half = composeMaskParts([{ kind: 'linear', mode: 'add', x1: 0, y1: 0.5, x2: 1, y2: 0.5 }], 4, 1, [null]);
+  assert.ok(half[0] > 0.9 && half[3] < 0.1);
+  const grid = resampleMask(new Uint8Array([0, 255]), 2, 1, 4, 1);
+  assert.deepEqual([...grid].map((value) => Math.round(value * 4) / 4), [0, 0.25, 0.75, 1]);
+});
+
+test('maps preview-base points into the cropped, rotated output and back', () => {
+  const close = (a, b) => a.every((value, i) => Math.abs(value - b[i]) < 1e-9);
+  const plain = outputMapping({}, 1.5);
+  assert.ok(close(plain.toOutput(0.25, 0.75), [0.25, 0.75]));
+  // Quarter turn clockwise: the top-left of the base ends up top-right.
+  const turned = outputMapping({ coarseRotation: 90 }, 1.5);
+  assert.ok(close(turned.toOutput(0, 0), [1, 0]));
+  assert.ok(close(turned.toOutput(1, 1), [0, 1]));
+  const half = outputMapping({ coarseRotation: 180 }, 1.5);
+  assert.ok(close(half.toOutput(0.2, 0.3), [0.8, 0.7]));
+  const cropped = outputMapping({ cropEnabled: true, cropLeft: 0.25, cropTop: 0, cropRight: 0.75, cropBottom: 1 }, 1.5);
+  assert.ok(close(cropped.toOutput(0.5, 0.5), [0.5, 0.5]));
+  assert.ok(close(cropped.toOutput(0.25, 0.1), [0, 0.1]));
+  for (const recipe of [{ straighten: 4 }, { coarseRotation: 270, straighten: -7, cropEnabled: true, cropLeft: 0.1, cropTop: 0.2, cropRight: 0.8, cropBottom: 0.9 }]) {
+    const mapping = outputMapping(recipe, 1.5);
+    for (const point of [[0.3, 0.6], [0.5, 0.5], [0.71, 0.22]]) {
+      assert.ok(close(mapping.toBase(...mapping.toOutput(...point)), point));
+    }
+  }
+  // Straightening rotates clockwise for positive angles, like the viewer.
+  const tilted = outputMapping({ straighten: 10 }, 1);
+  const [u, v] = tilted.toOutput(0.5, 0.2);
+  assert.ok(u > 0.5 && v < 0.5);
+});
+
+test('picked points are passed to the detector in output coordinates', async () => {
+  const calls = [];
+  const masker = new LocalMasker({
+    projectRoot: '/nonexistent', dataRoot: '/nonexistent',
+    runner: async () => { throw new Error('unused'); },
+  });
+  masker.detect = async (path, kind, edge, pick) => {
+    calls.push({ kind, pick });
+    const width = 4; const height = 2;
+    return { width, height, mask: new Uint8Array(8).fill(kind === 'none' ? 0 : 255), coverage: 1, found: kind !== 'none', luma: new Float32Array(8).fill(0.5), rgb: new Uint8Array(24) };
+  };
+  masker.composite = async () => {};
+  const masks = [
+    { ...newLocalMask('person', 'a'), exposure: 1, components: [{ kind: 'person', mode: 'add', pick: { x: 0.25, y: 0.5 } }] },
+    { ...newLocalMask('person', 'b'), exposure: 1, components: [{ kind: 'person', mode: 'add', pick: { x: 0.1, y: 0.5 } }] },
+  ];
+  const recipe = { cropEnabled: true, cropLeft: 0.2, cropTop: 0, cropRight: 0.8, cropBottom: 1 };
+  await masker.applyJpeg('/nonexistent/a.jpg', masks, { recipe, metadata: { width: 6000, height: 4000 } }).catch(() => {});
+  const picked = calls.filter((call) => call.kind === 'person');
+  // 0.25 → (0.25 − 0.2) / 0.6; 0.1 is cropped away so it is never detected.
+  assert.equal(picked.length, 1);
+  assert.ok(Math.abs(picked[0].pick.x - 0.05 / 0.6) < 1e-9 && Math.abs(picked[0].pick.y - 0.5) < 1e-9);
 });

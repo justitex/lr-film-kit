@@ -9,9 +9,10 @@ import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { deflateSync } from 'node:zlib';
 import {
-  activeLocalMasks, boxBlur, clarityRadius, LOCAL_ADJUST_FIELDS, LOCAL_MASK_KINDS, LOCAL_MASK_VERSION,
-  maskWeights, refineMask, rgbLuma,
+  activeLocalMasks, boxBlur, clarityRadius, composeMaskParts, finishWeights, isAiComponent, LOCAL_ADJUST_FIELDS,
+  LOCAL_MASK_KINDS, LOCAL_MASK_VERSION, outputMapping, refineMask, resampleMask, rgbLuma, weightCoverage,
 } from '../public/local-adjust.js';
+import { renderedImageSize } from '../public/geometry-tools.js';
 
 const execFileAsync = promisify(execFile);
 export const PREVIEW_MASK_EDGE = 1600;
@@ -135,9 +136,13 @@ export class LocalMasker {
     }
   }
 
-  /** Vision mask of `imagePath` at most `maxEdge` wide, refined; plus the small RGB it saw. */
-  async detect(imagePath, kind, maxEdge) {
-    if (!Object.hasOwn(LOCAL_MASK_KINDS, kind)) throw new LocalMaskError('不支援的遮罩種類');
+  /**
+   * Vision mask of `imagePath` at most `maxEdge` wide, refined; plus the small
+   * RGB it saw. `pick` {x, y} (0–1) keeps only the person/object there.
+   * kind 'none' only returns the RGB (gradient-only masks need it for clarity).
+   */
+  async detect(imagePath, kind, maxEdge, pick = null) {
+    if (kind !== 'none' && !Object.hasOwn(LOCAL_MASK_KINDS, kind)) throw new LocalMaskError('不支援的遮罩種類');
     const tool = await this.ensureTool();
     await mkdir(this.maskCacheRoot, { recursive: true });
     const token = randomUUID();
@@ -146,7 +151,8 @@ export class LocalMasker {
     try {
       let stdout;
       try {
-        ({ stdout } = await this.runner(tool, [imagePath, kind, String(maxEdge), rgbPath, maskPath], {
+        const pickArgs = pick ? [String(pick.x), String(pick.y)] : [];
+        ({ stdout } = await this.runner(tool, [imagePath, kind, String(maxEdge), rgbPath, maskPath, ...pickArgs], {
           encoding: 'utf8', maxBuffer: 1024 * 1024, timeout: 2 * 60_000,
         }));
       } catch (error) {
@@ -161,16 +167,20 @@ export class LocalMasker {
       const lumaBytes = new Uint8Array(width * height);
       for (let i = 0; i < lumaBytes.length; i += 1) lumaBytes[i] = Math.round(luma[i] * 255);
       const { mask, coverage } = info.found ? refineMask(rough, lumaBytes, width, height) : { mask: new Uint8Array(width * height), coverage: 0 };
-      return { width, height, mask, coverage, found: Boolean(info.found) && coverage > 0.002, rgb, luma };
+      return {
+        width, height, mask, coverage, found: Boolean(info.found) && coverage > 0.002, rgb, luma,
+        instances: Number(info.instances) || 0,
+      };
     } finally {
       await Promise.allSettled([rm(rgbPath, { force: true }), rm(maskPath, { force: true })]);
     }
   }
 
-  /** Cached mask for the browser preview (computed on the 1600 px preview). */
-  async previewMask(previewPath, kind) {
+  /** Cached mask for the browser preview (computed on the live preview's RAW base). */
+  async previewMask(previewPath, kind, pick = null) {
     const digest = await sha256File(previewPath);
-    const key = `${digest.slice(0, 40)}-${kind}-v${LOCAL_MASK_VERSION}`;
+    const where = pick ? `-at${Math.round(pick.x * 1000)}x${Math.round(pick.y * 1000)}` : '';
+    const key = `${digest.slice(0, 40)}-${kind}${where}-v${LOCAL_MASK_VERSION}`;
     const cachedMask = path.join(this.maskCacheRoot, `${key}.gray`);
     const cachedInfo = path.join(this.maskCacheRoot, `${key}.json`);
     try {
@@ -182,8 +192,11 @@ export class LocalMasker {
     }
     if (this.inFlight.has(key)) return this.inFlight.get(key);
     const work = (async () => {
-      const detected = await this.detect(previewPath, kind, PREVIEW_MASK_EDGE);
-      const info = { width: detected.width, height: detected.height, coverage: detected.coverage, found: detected.found };
+      const detected = await this.detect(previewPath, kind, PREVIEW_MASK_EDGE, pick);
+      const info = {
+        width: detected.width, height: detected.height, coverage: detected.coverage, found: detected.found,
+        instances: detected.instances,
+      };
       const token = randomUUID();
       await writeFile(path.join(this.maskCacheRoot, `.${token}.gray`), detected.mask);
       await rename(path.join(this.maskCacheRoot, `.${token}.gray`), cachedMask);
@@ -200,28 +213,61 @@ export class LocalMasker {
   }
 
   /**
-   * Applies the recipe's masks to a rendered JPEG in place. Detection runs on
-   * this very image, so crop, rotation and lens correction always line up.
+   * Applies the recipe's masks to a rendered JPEG in place. AI parts are
+   * detected on this very image, so crop, rotation and lens correction line
+   * up; picked points and gradients (stored on the uncropped preview base) are
+   * mapped through the recipe's geometry (`recipe`, `metadata`).
    */
-  async applyJpeg(jpegPath, masks) {
+  async applyJpeg(jpegPath, masks, { recipe = {}, metadata = {} } = {}) {
     const active = activeLocalMasks(masks);
     if (!active.length) return { applied: false, masks: [] };
+    const base = renderedImageSize(metadata, 0);
+    const baseAspect = base ? base.width / base.height : 1.5;
+    const mapping = outputMapping(recipe, baseAspect);
     const detections = new Map();
-    for (const kind of new Set(active.map((mask) => mask.kind))) {
-      detections.set(kind, await this.detect(jpegPath, kind, RENDER_MASK_EDGE));
+    const detectOnce = async (kind, pick) => {
+      const point = pick ? mapping.toOutput(pick.x, pick.y) : null;
+      const inside = point && point.every((value) => value >= 0 && value <= 1);
+      const key = point ? `${kind}@${point.map((value) => value.toFixed(4)).join(',')}` : kind;
+      if (point && !inside) {
+        // The picked point was cropped away: nothing of that part remains.
+        if (!detections.has(key)) detections.set(key, null);
+        return detections.get(key);
+      }
+      if (!detections.has(key)) {
+        detections.set(key, await this.detect(jpegPath, kind, RENDER_MASK_EDGE, point ? { x: point[0], y: point[1] } : null));
+      }
+      return detections.get(key);
+    };
+    for (const mask of active) {
+      for (const component of mask.components) if (isAiComponent(component)) await detectOnce(component.kind, component.pick);
     }
-    const first = detections.values().next().value;
-    const blur = { width: first.width, height: first.height, values: boxBlur(boxBlur(first.luma, first.width, first.height, clarityRadius(first.width, first.height)), first.width, first.height, clarityRadius(first.width, first.height)) };
+    let reference = [...detections.values()].find(Boolean);
+    reference ??= await this.detect(jpegPath, 'none', RENDER_MASK_EDGE);
+    const gridWidth = reference.width; const gridHeight = reference.height;
+    const radius = clarityRadius(gridWidth, gridHeight);
+    const blur = { width: gridWidth, height: gridHeight, values: boxBlur(boxBlur(reference.luma, gridWidth, gridHeight, radius), gridWidth, gridHeight, radius) };
     const layers = [];
     const report = [];
     for (const mask of active) {
-      const detected = detections.get(mask.kind);
-      report.push({ id: mask.id, kind: mask.kind, found: detected.found, coverage: detected.coverage });
-      if (!detected.found && !mask.invert) continue;
+      const aiWeights = [];
+      for (const component of mask.components) {
+        if (!isAiComponent(component)) { aiWeights.push(null); continue; }
+        const detected = await detectOnce(component.kind, component.pick);
+        aiWeights.push(detected?.found
+          ? resampleMask(detected.mask, detected.width, detected.height, gridWidth, gridHeight)
+          : null);
+      }
+      const combined = composeMaskParts(mask.components, gridWidth, gridHeight, aiWeights, {
+        toBase: mapping.toBase, aspect: baseAspect,
+      });
+      const weights = finishWeights(combined, gridWidth, gridHeight, { feather: mask.feather, invert: mask.invert });
+      const coverage = weightCoverage(weights);
+      report.push({ id: mask.id, coverage, found: coverage > 0.002 });
+      if (coverage <= 0.002) continue;
       layers.push({
         adjust: Object.fromEntries(Object.keys(LOCAL_ADJUST_FIELDS).map((field) => [field, mask[field]])),
-        weights: maskWeights(detected.mask, detected.width, detected.height, { feather: mask.feather, invert: mask.invert }),
-        width: detected.width, height: detected.height,
+        weights, width: gridWidth, height: gridHeight,
       });
     }
     if (!layers.length) return { applied: false, masks: report };

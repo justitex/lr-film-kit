@@ -1,13 +1,28 @@
 // AI 局部遮罩 (D-108)：遮罩規格、羽化、沿邊修整與遮罩內調整的公式。
 // 伺服器（成品 JPEG）與瀏覽器（即時預覽；look-preview.js 的著色器照抄同一套公式）共用，
 // 讓預覽和輸出一致。所有運算都在顯示用 sRGB 值（0–1）上進行，接在整張照片的調整之後。
+// 第二期第 1 批 (D-110)：一個遮罩由最多 4 塊組成（加入／減去／交集），可點選單一人物或物件，
+// 另有線性與放射漸層。點與漸層都記在「即時預覽的 RAW 底圖」座標（未裁切、未旋轉，0–1）。
+import { FULL_CROP, fitCropToRotation, hasCropRect, recipeCropRect } from './geometry-tools.js?v=2';
 
+// AI 偵測的種類（伺服器路由與偵測器只認這兩種）。
 export const LOCAL_MASK_KINDS = Object.freeze({
   person: '人物',
   subject: '主體',
 });
+export const MASK_COMPONENT_KINDS = Object.freeze({
+  ...LOCAL_MASK_KINDS,
+  linear: '線性漸層',
+  radial: '放射漸層',
+});
+export const MASK_COMPONENT_MODES = Object.freeze({ add: '加入', subtract: '減去', intersect: '交集' });
 export const LOCAL_MASK_LIMIT = 3;
-export const LOCAL_MASK_VERSION = 1;
+export const MASK_COMPONENT_LIMIT = 4;
+export const LOCAL_MASK_VERSION = 2;
+
+export function isAiComponent(component) {
+  return Object.hasOwn(LOCAL_MASK_KINDS, component?.kind);
+}
 
 // [最小, 最大, 預設]
 export const LOCAL_ADJUST_FIELDS = Object.freeze({
@@ -34,19 +49,57 @@ function bounded(value, field, minimum, maximum) {
   return number;
 }
 
+export function newMaskComponent(kind, mode = 'add') {
+  const shape = kind === 'linear'
+    ? { x1: 0.5, y1: 0.3, x2: 0.5, y2: 0.7 }
+    : kind === 'radial' ? { cx: 0.5, cy: 0.5, rx: 0.25, ry: 0.25 } : { pick: null };
+  return normalizeMaskComponent({ kind, mode, ...shape }, mode === 'add' ? 0 : 1);
+}
+
 export function newLocalMask(kind, id) {
-  return normalizeLocalMask({ id, kind });
+  return normalizeLocalMask({ id, components: [newMaskComponent(kind)] });
+}
+
+function point(value, field) {
+  return bounded(value, field, -1, 2);
+}
+
+export function normalizeMaskComponent(input, index = 0) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('Each mask part must be an object');
+  const kind = String(input.kind ?? '');
+  if (!Object.hasOwn(MASK_COMPONENT_KINDS, kind)) throw new TypeError(`masks.components.kind must be one of: ${Object.keys(MASK_COMPONENT_KINDS).join(', ')}`);
+  // The first part is what the others add to, cut from or intersect with.
+  const mode = index === 0 ? 'add' : String(input.mode ?? 'add');
+  if (!Object.hasOwn(MASK_COMPONENT_MODES, mode)) throw new TypeError('masks.components.mode must be add, subtract or intersect');
+  if (kind === 'linear') {
+    const shape = { x1: point(input.x1, 'x1'), y1: point(input.y1, 'y1'), x2: point(input.x2, 'x2'), y2: point(input.y2, 'y2') };
+    if (Math.hypot(shape.x2 - shape.x1, shape.y2 - shape.y1) < 0.005) throw new TypeError('線性漸層太短');
+    return { kind, mode, ...shape };
+  }
+  if (kind === 'radial') {
+    return {
+      kind, mode, cx: point(input.cx, 'cx'), cy: point(input.cy, 'cy'),
+      rx: bounded(input.rx, 'rx', 0.005, 3), ry: bounded(input.ry, 'ry', 0.005, 3),
+    };
+  }
+  const pick = input.pick === null || input.pick === undefined
+    ? null
+    : { x: bounded(input.pick?.x, 'pick.x', 0, 1), y: bounded(input.pick?.y, 'pick.y', 0, 1) };
+  return { kind, mode, pick };
 }
 
 export function normalizeLocalMask(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('Each mask must be an object');
-  const kind = String(input.kind ?? '');
-  if (!Object.hasOwn(LOCAL_MASK_KINDS, kind)) throw new TypeError(`masks.kind must be one of: ${Object.keys(LOCAL_MASK_KINDS).join(', ')}`);
   const id = String(input.id ?? '');
   if (!/^[a-z0-9]{1,12}$/u.test(id)) throw new TypeError('masks.id must be 1–12 lowercase letters or digits');
+  // 第一期的遮罩只有 kind：轉成一塊「加入」。
+  const parts = Array.isArray(input.components) ? input.components
+    : input.kind !== undefined ? [{ kind: input.kind, mode: 'add', pick: null }] : null;
+  if (!parts?.length) throw new TypeError('A mask needs at least one part');
+  if (parts.length > MASK_COMPONENT_LIMIT) throw new TypeError(`每個遮罩最多 ${MASK_COMPONENT_LIMIT} 塊`);
   return {
     id,
-    kind,
+    components: parts.map(normalizeMaskComponent),
     enabled: input.enabled === undefined ? true : Boolean(input.enabled),
     invert: Boolean(input.invert),
     feather: bounded(input.feather ?? DEFAULT_FEATHER, 'feather', 0, 100),
@@ -149,10 +202,16 @@ export function featherRadius(feather, width, height) {
 }
 
 /** Feathered (and possibly inverted) weights 0–1 for one mask. */
-export function maskWeights(maskBytes, width, height, { feather = DEFAULT_FEATHER, invert = false } = {}) {
+export function maskWeights(maskBytes, width, height, options = {}) {
+  const weights = new Float32Array(width * height);
+  for (let i = 0; i < weights.length; i += 1) weights[i] = maskBytes[i] / 255;
+  return finishWeights(weights, width, height, options);
+}
+
+/** Feather, then invert, combined weights (0–1) in place-safe fashion. */
+export function finishWeights(input, width, height, { feather = DEFAULT_FEATHER, invert = false } = {}) {
   const n = width * height;
-  let weights = new Float32Array(n);
-  for (let i = 0; i < n; i += 1) weights[i] = maskBytes[i] / 255;
+  let weights = input;
   const radius = featherRadius(feather, width, height);
   if (radius > 0) weights = boxBlur(boxBlur(weights, width, height, Math.ceil(radius / 2)), width, height, Math.floor(radius / 2));
   if (invert) for (let i = 0; i < n; i += 1) weights[i] = 1 - weights[i];
@@ -261,4 +320,129 @@ export function rgbLuma(rgb, width, height) {
   const out = new Float32Array(width * height);
   for (let i = 0; i < width * height; i += 1) out[i] = luma(rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]) / 255;
   return out;
+}
+
+// ---- 組合多塊（D-110） ----
+
+/** Bilinear resample of 8-bit mask bytes to a grid, as 0–1 weights. */
+export function resampleMask(bytes, width, height, gridWidth, gridHeight) {
+  const out = new Float32Array(gridWidth * gridHeight);
+  if (width === gridWidth && height === gridHeight) {
+    for (let i = 0; i < out.length; i += 1) out[i] = bytes[i] / 255;
+    return out;
+  }
+  for (let y = 0; y < gridHeight; y += 1) {
+    const fy = Math.min(height - 1, Math.max(0, ((y + 0.5) / gridHeight) * height - 0.5));
+    const y0 = Math.floor(fy); const y1 = Math.min(height - 1, y0 + 1); const ty = fy - y0;
+    for (let x = 0; x < gridWidth; x += 1) {
+      const fx = Math.min(width - 1, Math.max(0, ((x + 0.5) / gridWidth) * width - 0.5));
+      const x0 = Math.floor(fx); const x1 = Math.min(width - 1, x0 + 1); const tx = fx - x0;
+      const top = bytes[y0 * width + x0] * (1 - tx) + bytes[y0 * width + x1] * tx;
+      const bottom = bytes[y1 * width + x0] * (1 - tx) + bytes[y1 * width + x1] * tx;
+      out[y * gridWidth + x] = (top * (1 - ty) + bottom * ty) / 255;
+    }
+  }
+  return out;
+}
+
+/**
+ * Gradient weight at base-image point (u, v). `aspect` is the base image's
+ * width / height, so a radial drawn as a circle stays a circle. Linear: full
+ * effect before the first point, none after the second (as in Lightroom).
+ */
+export function gradientWeight(component, u, v, aspect = 1) {
+  if (component.kind === 'linear') {
+    const dx = (component.x2 - component.x1) * aspect;
+    const dy = component.y2 - component.y1;
+    const t = (((u - component.x1) * aspect) * dx + (v - component.y1) * dy) / (dx * dx + dy * dy);
+    return 1 - smoothstep(0, 1, t);
+  }
+  if (component.kind === 'radial') {
+    const r = Math.hypot((u - component.cx) / component.rx, (v - component.cy) / component.ry);
+    return 1 - smoothstep(0.5, 1, r);
+  }
+  return 0;
+}
+
+/**
+ * Combines a mask's parts on a grid. `aiWeights[i]` is the grid weights of
+ * part i when it is an AI part (null when not detected: counts as empty).
+ * `toBase(u, v)` maps grid uv to base-image uv (identity for the preview).
+ */
+export function composeMaskParts(components, gridWidth, gridHeight, aiWeights, { toBase = (u, v) => [u, v], aspect = 1 } = {}) {
+  const n = gridWidth * gridHeight;
+  const out = new Float32Array(n);
+  const needsBase = components.some((component) => !isAiComponent(component));
+  const baseU = needsBase ? new Float32Array(n) : null;
+  const baseV = needsBase ? new Float32Array(n) : null;
+  if (needsBase) {
+    for (let y = 0; y < gridHeight; y += 1) {
+      for (let x = 0; x < gridWidth; x += 1) {
+        const [u, v] = toBase((x + 0.5) / gridWidth, (y + 0.5) / gridHeight);
+        baseU[y * gridWidth + x] = u; baseV[y * gridWidth + x] = v;
+      }
+    }
+  }
+  components.forEach((component, index) => {
+    const ai = isAiComponent(component) ? aiWeights[index] : null;
+    for (let i = 0; i < n; i += 1) {
+      const value = isAiComponent(component) ? (ai ? ai[i] : 0) : gradientWeight(component, baseU[i], baseV[i], aspect);
+      if (index === 0 || component.mode === 'add') out[i] = Math.max(out[i], value);
+      else if (component.mode === 'subtract') out[i] *= 1 - value;
+      else out[i] *= value;
+    }
+  });
+  return out;
+}
+
+/** Mean of weights (share of the frame a mask covers). */
+export function weightCoverage(weights) {
+  let total = 0;
+  for (let i = 0; i < weights.length; i += 1) total += weights[i];
+  return weights.length ? total / weights.length : 0;
+}
+
+/**
+ * Maps between the live preview's base image (oriented, uncropped) and the
+ * rendered output (after coarse rotation, straighten and crop), both as uv 0–1.
+ * Same geometry as the viewer (CSS rotate by coarse + straighten, clockwise)
+ * and precise-preview.js cropRectangle(). Lens correction is ignored (a few
+ * pixels; only used for picked points and soft gradients).
+ */
+export function outputMapping(recipe, baseAspect) {
+  const coarse = Number(recipe?.coarseRotation ?? 0);
+  const straighten = Number(recipe?.straighten ?? 0);
+  const quarter = coarse === 90 || coarse === 270;
+  const frameWidth = quarter ? 1 : baseAspect;
+  const frameHeight = quarter ? baseAspect : 1;
+  const frameAspect = frameWidth / frameHeight;
+  let rect = FULL_CROP;
+  if (recipe && (recipe.cropEnabled || hasCropRect(recipe) || straighten !== 0)) {
+    rect = recipeCropRect(recipe, frameAspect);
+    if (straighten !== 0) rect = fitCropToRotation(rect, straighten, frameAspect);
+  }
+  const angle = ((coarse + straighten) * Math.PI) / 180;
+  const cos = Math.cos(angle); const sin = Math.sin(angle);
+  const rw = rect.right - rect.left; const rh = rect.bottom - rect.top;
+  return {
+    toOutput(u, v) {
+      const xb = (u - 0.5) * baseAspect; const yb = v - 0.5;
+      const xf = xb * cos - yb * sin; const yf = xb * sin + yb * cos;
+      return [((xf / frameWidth + 0.5) - rect.left) / rw, ((yf / frameHeight + 0.5) - rect.top) / rh];
+    },
+    toBase(ou, ov) {
+      const xf = (rect.left + ou * rw - 0.5) * frameWidth; const yf = (rect.top + ov * rh - 0.5) * frameHeight;
+      const xb = xf * cos + yf * sin; const yb = -xf * sin + yf * cos;
+      return [xb / baseAspect + 0.5, yb + 0.5];
+    },
+  };
+}
+
+/** Short Chinese label for a mask, e.g. 「主體 − 人物」. */
+export function maskPartsLabel(mask) {
+  const sign = { add: ' + ', subtract: ' − ', intersect: ' ∩ ' };
+  return mask.components.map((component, index) => {
+    const name = MASK_COMPONENT_KINDS[component.kind] + (isAiComponent(component) && component.pick ? '（點選）' : '');
+    return index === 0 ? name : `${sign[component.mode]}${name}`;
+  }).join('');
 }

@@ -1,8 +1,8 @@
 import { createPreviewQueue } from './preview-queue.js';
-const CACHE = 'lr-film-shell-v152';
+const CACHE = 'lr-film-shell-v153';
 const PREVIEWS = 'lr-film-device-previews-v1';
 const schedulePreview = createPreviewQueue(2);
-const SHELL = ['/preview-queue.js', '/', '/styles.css?v=97', '/app.js?v=122', '/auto-tone.js?v=1', '/local-adjust.js?v=1', '/style-merge.js?v=2', '/recipe-groups.js', '/auto-pick-score.js', '/iphone-share.js', '/memory-collage.js', '/offline-store.js', '/review-interactions.js', '/similar-compare.js', '/folder-tree.js', '/similar-review.js', '/grid-zoom.js', '/geometry-tools.js?v=2', '/look-preview.js?v=13', '/portrait-regions.js?v=6', '/portrait-smoothing-math.js', '/color-pipeline.js', '/manifest.webmanifest', '/video-placeholder.svg', '/icons/icon-192.png', '/icons/favicon-64.png'];
+const SHELL = ['/preview-queue.js', '/', '/styles.css?v=98', '/app.js?v=123', '/auto-tone.js?v=1', '/local-adjust.js?v=2', '/style-merge.js?v=2', '/recipe-groups.js', '/auto-pick-score.js', '/iphone-share.js', '/memory-collage.js', '/offline-store.js', '/review-interactions.js', '/similar-compare.js', '/folder-tree.js', '/similar-review.js', '/grid-zoom.js', '/geometry-tools.js?v=2', '/look-preview.js?v=13', '/portrait-regions.js?v=6', '/portrait-smoothing-math.js', '/color-pipeline.js', '/manifest.webmanifest', '/video-placeholder.svg', '/icons/icon-192.png', '/icons/favicon-64.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));

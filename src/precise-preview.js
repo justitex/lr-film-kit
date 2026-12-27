@@ -546,7 +546,7 @@ export class PrecisePreviewRenderer {
         }
         // AI 遮罩 (D-108) 在成品上偵測再合成；100% 細節預覽只裁一小塊，不套遮罩。
         if (this.localMasker && activeLocalMasks(recipe.masks).length) {
-          await this.localMasker.applyJpeg(temporary, recipe.masks);
+          await this.localMasker.applyJpeg(temporary, recipe.masks, { recipe, metadata });
         }
         await rename(temporary, output);
         return output;

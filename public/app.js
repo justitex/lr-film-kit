@@ -35,9 +35,10 @@ import {
 } from './memory-collage.js';
 import { LookPreview } from './look-preview.js?v=13';
 import {
-  DEFAULT_FEATHER, LOCAL_ADJUST_FIELDS, LOCAL_ADJUST_LABELS, LOCAL_MASK_KINDS, LOCAL_MASK_LIMIT,
-  localMaskHasEffect, maskWeights, newLocalMask, weightsToBytes,
-} from './local-adjust.js?v=1';
+  composeMaskParts, DEFAULT_FEATHER, finishWeights, isAiComponent, LOCAL_ADJUST_FIELDS, LOCAL_ADJUST_LABELS,
+  LOCAL_MASK_LIMIT, localMaskHasEffect, MASK_COMPONENT_KINDS, MASK_COMPONENT_LIMIT, MASK_COMPONENT_MODES,
+  maskPartsLabel, newLocalMask, newMaskComponent, resampleMask, weightCoverage, weightsToBytes,
+} from './local-adjust.js?v=2';
 import { applyStyleToRecipe, describeStyleSettings, styleLookFields, styleSettingsFromRecipe } from './style-merge.js?v=2';
 import { groupsInRecipe, pickRecipeGroups } from './recipe-groups.js';
 import { AUTO_TONE_FIELDS, analyzePixels, autoToneFromStats, blendAutoTone } from './auto-tone.js?v=1';
@@ -11066,9 +11067,10 @@ async function deleteSnapshot(snapshot, button) {
   setEditMode(x.mode, { remember: false });
 })();
 
-// ---- AI 局部遮罩 (D-108) --------------------------------------------------
-// 遮罩圖在 Mac 上用 Apple Vision 偵測（1600 px 預覽、快取），這裡只負責羽化／反轉後
-// 交給 WebGL 預覽；配方只存種類與調整值，成品會在 RawTherapee 輸出上重新偵測。
+// ---- AI 局部遮罩 (D-108, D-110) ------------------------------------------
+// 遮罩由最多 4 塊組成（人物、主體、線性／放射漸層；加入／減去／交集）。AI 塊在 Mac 上
+// 用 Apple Vision 偵測（即時預覽的 RAW 底圖、快取），可點選單一人物／物件；漸層與點都記在
+// 底圖座標。這裡組合、羽化／反轉後交給 WebGL 預覽；成品會在 RawTherapee 輸出上重新偵測。
 // var without initialisers: setMobileTool() and setRecipe() can run before this block.
 var draftLocalMasks;
 var localMaskUi;
@@ -11081,6 +11083,12 @@ function maskUi() {
   localMaskUi = {
     list,
     editor: document.querySelector('#mask-editor'),
+    parts: document.querySelector('#mask-parts'),
+    partMode: document.querySelector('#mask-part-mode'),
+    partButtons: [...document.querySelectorAll('[data-part-add]')],
+    draw: document.querySelector('#mask-draw'),
+    drawText: document.querySelector('#mask-draw-text'),
+    drawCancel: document.querySelector('#mask-draw-cancel'),
     invert: document.querySelector('#mask-invert'),
     overlay: document.querySelector('#mask-overlay'),
     feather: document.querySelector('#mask-feather'),
@@ -11091,7 +11099,10 @@ function maskUi() {
     inputs: {},
     selected: null,
     detections: new Map(),
-    weights: new Map(),
+    resampled: new Map(),
+    layers: new Map(),
+    coverage: new Map(),
+    interaction: null,
   };
   for (const [field, [minimum, maximum]] of Object.entries(LOCAL_ADJUST_FIELDS)) {
     const label = document.createElement('label');
@@ -11114,9 +11125,7 @@ function maskUi() {
 }
 
 function maskLabel(mask) {
-  const sameKind = draftLocalMasks.filter((item) => item.kind === mask.kind);
-  const number = sameKind.length > 1 ? ` ${sameKind.indexOf(mask) + 1}` : '';
-  return `${LOCAL_MASK_KINDS[mask.kind]}${number}${mask.invert ? '（反轉）' : ''}`;
+  return `${maskPartsLabel(mask)}${mask.invert ? '（反轉）' : ''}`;
 }
 
 function signed(value, digits = 0) {
@@ -11130,24 +11139,31 @@ function selectedMask() {
   return draftLocalMasks.find((mask) => mask.id === ui?.selected) ?? null;
 }
 
+function partName(part) {
+  if (!isAiComponent(part)) return MASK_COMPONENT_KINDS[part.kind];
+  return `${MASK_COMPONENT_KINDS[part.kind]}（${part.pick ? '點選的那個' : '全部'}）`;
+}
+
 function renderLocalMasks() {
   const ui = maskUi();
   if (!ui) return;
   draftLocalMasks ??= [];
   if (!draftLocalMasks.some((mask) => mask.id === ui.selected)) ui.selected = draftLocalMasks[0]?.id ?? null;
+  if (ui.interaction && !draftLocalMasks.some((mask) => mask.id === ui.interaction.maskId)) endMaskInteraction();
   const editable = editableRaw();
-  ui.list.replaceChildren(...draftLocalMasks.map((mask) => {
+  ui.list.replaceChildren(...draftLocalMasks.map((mask, index) => {
     const item = document.createElement('li');
     item.className = 'mask-item';
     item.classList.toggle('is-selected', mask.id === ui.selected);
     item.classList.toggle('is-off', !mask.enabled);
     const pick = Object.assign(document.createElement('button'), { type: 'button', className: 'mask-pick' });
-    pick.textContent = maskLabel(mask);
+    pick.textContent = `${index + 1}. ${maskLabel(mask)}`;
+    pick.title = pick.textContent;
     pick.setAttribute('aria-pressed', String(mask.id === ui.selected));
-    pick.addEventListener('click', () => { ui.selected = mask.id; renderLocalMasks(); updateLocalMaskPreview(); });
-    const detection = ui.detections.get(`${currentRecipe?.photoId}:${mask.kind}`);
+    pick.addEventListener('click', () => { ui.selected = mask.id; endMaskInteraction(); renderLocalMasks(); updateLocalMaskPreview(); });
     const note = Object.assign(document.createElement('span'), { className: 'mask-note' });
-    note.textContent = detection?.found === false ? '找不到' : detection?.coverage != null ? `${Math.round(detection.coverage * 100)}%` : '';
+    const coverage = ui.coverage.get(mask.id);
+    note.textContent = coverage == null ? '' : coverage < 0.002 ? '沒選到' : `${Math.max(1, Math.round(coverage * 100))}%`;
     const toggle = Object.assign(document.createElement('button'), {
       type: 'button', className: 'mask-toggle', textContent: mask.enabled ? '隱藏' : '顯示', disabled: !editable,
     });
@@ -11167,25 +11183,71 @@ function renderLocalMasks() {
   const mask = selectedMask();
   ui.editor.hidden = !mask;
   for (const button of ui.addButtons) button.disabled = !editable || draftLocalMasks.length >= LOCAL_MASK_LIMIT;
-  if (mask) {
-    ui.invert.checked = mask.invert;
-    ui.invert.disabled = !editable;
-    ui.feather.value = String(mask.feather);
-    ui.feather.disabled = !editable;
-    ui.featherValue.textContent = String(mask.feather);
-    for (const [field, { input, output }] of Object.entries(ui.inputs)) {
-      input.value = String(mask[field]);
-      input.disabled = !editable;
-      output.textContent = signed(mask[field], field === 'exposure' ? 2 : 0);
+  if (!mask) return;
+  ui.parts.replaceChildren(...mask.components.map((part, index) => {
+    const row = document.createElement('li');
+    row.className = 'mask-part';
+    const active = ui.interaction?.maskId === mask.id && ui.interaction.partIndex === index;
+    row.classList.toggle('is-active', active);
+    if (index > 0) {
+      const mode = Object.assign(document.createElement('select'), { className: 'mask-part-mode', disabled: !editable });
+      mode.setAttribute('aria-label', '合併方式');
+      for (const [value, text] of Object.entries(MASK_COMPONENT_MODES)) mode.append(new Option(text, value, false, value === part.mode));
+      mode.addEventListener('change', () => updatePart(mask.id, index, { mode: mode.value }));
+      row.append(mode);
     }
+    const name = Object.assign(document.createElement('span'), { className: 'mask-part-name', textContent: partName(part) });
+    row.append(name);
+    const action = Object.assign(document.createElement('button'), { type: 'button', className: 'mask-part-action', disabled: !editable });
+    if (isAiComponent(part)) {
+      action.textContent = active ? '點照片…' : part.pick ? '改點' : '點選';
+      action.title = '點照片上的一個人或物件，只選那一個';
+      action.addEventListener('click', () => startMaskInteraction(mask.id, index, 'pick'));
+      row.append(action);
+      if (part.pick) {
+        const all = Object.assign(document.createElement('button'), { type: 'button', className: 'mask-part-action', textContent: '全部', disabled: !editable });
+        all.title = `改回選取全部的${MASK_COMPONENT_KINDS[part.kind]}`;
+        all.addEventListener('click', () => updatePart(mask.id, index, { pick: null }));
+        row.append(all);
+      }
+    } else {
+      action.textContent = active ? '拖曳…' : '重畫';
+      action.title = part.kind === 'linear' ? '在照片上從要全套用的地方拖到要淡出的地方' : '在照片上從中心往外拖曳';
+      action.addEventListener('click', () => startMaskInteraction(mask.id, index, part.kind));
+      row.append(action);
+    }
+    if (mask.components.length > 1) {
+      const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'mask-part-remove', textContent: '×', disabled: !editable });
+      remove.setAttribute('aria-label', `移除${partName(part)}`);
+      remove.addEventListener('click', () => changeMasks((masks) => masks.map((entry) => {
+        if (entry.id !== mask.id) return entry;
+        const components = entry.components.filter((_, partIndex) => partIndex !== index);
+        components[0] = { ...components[0], mode: 'add' };
+        return { ...entry, components };
+      })));
+      row.append(remove);
+    }
+    return row;
+  }));
+  for (const button of ui.partButtons) button.disabled = !editable || mask.components.length >= MASK_COMPONENT_LIMIT;
+  ui.partMode.disabled = !editable || mask.components.length >= MASK_COMPONENT_LIMIT;
+  ui.invert.checked = mask.invert;
+  ui.invert.disabled = !editable;
+  ui.feather.value = String(mask.feather);
+  ui.feather.disabled = !editable;
+  ui.featherValue.textContent = String(mask.feather);
+  for (const [field, { input, output }] of Object.entries(ui.inputs)) {
+    input.value = String(mask[field]);
+    input.disabled = !editable;
+    output.textContent = signed(mask[field], field === 'exposure' ? 2 : 0);
   }
 }
 
-function changeMasks(transform, { checkpoint = true } = {}) {
+function changeMasks(transform, { checkpoint = true, render = true } = {}) {
   if (!editableRaw()) return;
   if (checkpoint) draftCheckpoint();
-  draftLocalMasks = transform(draftLocalMasks.map((mask) => ({ ...mask })));
-  renderLocalMasks();
+  draftLocalMasks = transform(draftLocalMasks.map((mask) => ({ ...mask, components: mask.components.map((part) => ({ ...part })) })));
+  if (render) renderLocalMasks();
   applyApproximateRecipe();
 }
 
@@ -11193,6 +11255,14 @@ function updateSelectedMask(patch) {
   const ui = maskUi();
   if (!ui?.selected) return;
   changeMasks((masks) => masks.map((mask) => (mask.id === ui.selected ? { ...mask, ...patch } : mask)), { checkpoint: false });
+}
+
+function updatePart(maskId, index, patch, options = {}) {
+  changeMasks((masks) => masks.map((mask) => {
+    if (mask.id !== maskId) return mask;
+    const components = mask.components.map((part, partIndex) => (partIndex === index ? { ...part, ...patch } : part));
+    return { ...mask, components };
+  }), options);
 }
 
 function newMaskId() {
@@ -11203,36 +11273,167 @@ function newMaskId() {
   }
 }
 
-async function addLocalMask(kind) {
+function addLocalMask(kind) {
   const ui = maskUi();
   if (!ui || !editableRaw() || draftLocalMasks.length >= LOCAL_MASK_LIMIT) return;
   const mask = newLocalMask(kind, newMaskId());
   ui.selected = mask.id;
   ui.overlay.checked = true;
   changeMasks((masks) => [...masks, mask]);
-  const detection = await loadMaskDetection(currentRecipe.photoId, kind);
-  if (detection && !detection.found) {
-    statusText(ui.status, kind === 'person' ? '這張照片裡找不到人物；可以改用「主體」' : '這張照片裡找不到明顯的主體', { warn: true });
-  }
+  if (isAiComponent(mask.components[0])) loadMaskDetection(currentRecipe.photoId, mask.components[0]);
+  else startMaskInteraction(mask.id, 0, kind);
 }
 
-/** Raw (refined) mask for the preview, fetched once per photo and kind. */
-async function loadMaskDetection(photoId, kind) {
+function addMaskPart(kind) {
   const ui = maskUi();
-  const key = `${photoId}:${kind}`;
+  const mask = selectedMask();
+  if (!ui || !mask || !editableRaw() || mask.components.length >= MASK_COMPONENT_LIMIT) return;
+  const part = newMaskComponent(kind, ui.partMode.value);
+  const index = mask.components.length;
+  changeMasks((masks) => masks.map((entry) => (entry.id === mask.id ? { ...entry, components: [...entry.components, part] } : entry)));
+  if (isAiComponent(part)) loadMaskDetection(currentRecipe.photoId, part);
+  else startMaskInteraction(mask.id, index, kind);
+}
+
+// ---- 在照片上點選／拖曳 ----
+
+function startMaskInteraction(maskId, partIndex, action) {
+  const ui = maskUi();
+  if (!ui || !editableRaw()) return;
+  if (!lookPreviewActive() || elements.viewerCanvas.hidden) {
+    statusText(ui.status, 'RAW 色彩預覽載入後才能在照片上點選或拖曳。', { warn: true });
+    return;
+  }
+  if (cropMode) exitCropMode();
+  setWbPicking(false);
+  setDetailPicking(false);
+  ui.interaction = { maskId, partIndex, action, drag: null };
+  ui.drawText.textContent = {
+    pick: '點一下照片上要選的那個人或物件',
+    linear: '在照片上拖曳：起點全套用，終點淡出',
+    radial: '在照片上從中心往外拖曳出範圍',
+  }[action];
+  ui.draw.hidden = false;
+  elements.viewerStage.classList.add('mask-drawing');
+  renderLocalMasks();
+}
+
+function endMaskInteraction() {
+  const ui = maskUi();
+  if (!ui?.interaction) return;
+  ui.interaction = null;
+  ui.draw.hidden = true;
+  elements.viewerStage.classList.remove('mask-drawing');
+  updateLocalMaskPreview();
+}
+
+/** Where a pointer lands on the RAW base (uv 0–1, may be outside), or null. */
+function viewerPointToBase(event) {
+  const canvas = elements.viewerCanvas;
+  if (canvas.hidden) return null;
+  const rect = canvas.getBoundingClientRect();
+  const width = parseFloat(canvas.style.width) * zoom.scale;
+  const height = parseFloat(canvas.style.height) * zoom.scale;
+  if (!width || !height) return null;
+  const angle = (-(draftCoarseRotation + draftStraighten) * Math.PI) / 180;
+  const dx = event.clientX - (rect.left + rect.width / 2);
+  const dy = event.clientY - (rect.top + rect.height / 2);
+  return {
+    u: (dx * Math.cos(angle) - dy * Math.sin(angle)) / width + 0.5,
+    v: (dx * Math.sin(angle) + dy * Math.cos(angle)) / height + 0.5,
+  };
+}
+
+function maskPointerDown(event) {
+  const ui = maskUi();
+  const interaction = ui?.interaction;
+  if (!interaction || !event.isPrimary) return;
+  if (event.target.closest('button, input, select, .detail-panel, .histogram-panel, .stage-tools, .mobile-marker-dock')) return;
+  if (wbPicking || detailPicking || cropMode) { endMaskInteraction(); renderLocalMasks(); return; }
+  const point = viewerPointToBase(event);
+  if (!point) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  if (interaction.action === 'pick') {
+    if (point.u < 0 || point.u > 1 || point.v < 0 || point.v > 1) return;
+    const pick = { x: Math.round(point.u * 1e4) / 1e4, y: Math.round(point.v * 1e4) / 1e4 };
+    const mask = draftLocalMasks.find((entry) => entry.id === interaction.maskId);
+    const part = mask?.components[interaction.partIndex];
+    endMaskInteraction();
+    if (!part) return;
+    updatePart(mask.id, interaction.partIndex, { pick });
+    loadMaskDetection(currentRecipe.photoId, { ...part, pick });
+    return;
+  }
+  draftCheckpoint();
+  interaction.drag = { pointerId: event.pointerId, start: point };
+  elements.viewerStage.setPointerCapture?.(event.pointerId);
+}
+
+function maskShape(action, start, end) {
+  const round = (value) => Math.round(Math.min(2, Math.max(-1, value)) * 1e4) / 1e4;
+  if (action === 'linear') {
+    return { x1: round(start.u), y1: round(start.v), x2: round(end.u), y2: round(end.v) };
+  }
+  // Radius from the drag distance in pixels, so the drawn shape is a circle.
+  const canvas = elements.viewerCanvas;
+  const aspect = canvas.width / canvas.height || 1;
+  const distance = Math.hypot((end.u - start.u) * aspect, end.v - start.v);
+  const radius = Math.max(0.01, distance);
+  return { cx: round(start.u), cy: round(start.v), rx: round(Math.min(3, radius / aspect)), ry: round(Math.min(3, radius)) };
+}
+
+function maskPointerMove(event) {
+  const interaction = maskUi()?.interaction;
+  if (!interaction?.drag || interaction.drag.pointerId !== event.pointerId) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const point = viewerPointToBase(event);
+  if (!point) return;
+  const { start } = interaction.drag;
+  const far = Math.hypot(point.u - start.u, point.v - start.v) >= 0.01;
+  if (!far) return;
+  interaction.drag.moved = true;
+  updatePart(interaction.maskId, interaction.partIndex, maskShape(interaction.action, start, point), { checkpoint: false, render: false });
+}
+
+function maskPointerUp(event) {
+  const interaction = maskUi()?.interaction;
+  if (!interaction?.drag || interaction.drag.pointerId !== event.pointerId) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const moved = interaction.drag.moved;
+  endMaskInteraction();
+  renderLocalMasks();
+  if (!moved) statusText(maskUi().status, '拖曳得太短，範圍沒有改；按「重畫」再試一次。', { warn: true });
+}
+
+// ---- 偵測與組合 ----
+
+function detectionKey(photoId, part) {
+  return `${photoId}:${part.kind}:${part.pick ? `${part.pick.x},${part.pick.y}` : 'all'}`;
+}
+
+/** Raw (refined) AI mask for the preview, fetched once per photo, kind and point. */
+async function loadMaskDetection(photoId, part) {
+  const ui = maskUi();
+  const key = detectionKey(photoId, part);
   const known = ui.detections.get(key);
   if (known?.promise) return known.promise;
   if (known && 'found' in known) return known;
+  const name = MASK_COMPONENT_KINDS[part.kind];
   const promise = (async () => {
-    statusText(ui.status, `正在偵測${LOCAL_MASK_KINDS[kind]}…（第一次約需數秒）`);
+    statusText(ui.status, `正在偵測${name}…（第一次約需數秒）`);
     try {
-      const response = await fetch(`/api/photos/${encodeURIComponent(photoId)}/local-mask/${kind}`);
+      const query = part.pick ? `?x=${part.pick.x}&y=${part.pick.y}` : '';
+      const response = await fetch(`/api/photos/${encodeURIComponent(photoId)}/local-mask/${part.kind}${query}`);
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
         throw new Error(body.error || `偵測失敗（${response.status}）`);
       }
       const found = response.headers.get('X-Mask-Found') === '1';
       const coverage = Number(response.headers.get('X-Mask-Coverage') ?? 0);
+      const instances = Number(response.headers.get('X-Mask-Instances') ?? 0);
       const bitmap = await createImageBitmap(await response.blob());
       const canvas = document.createElement('canvas');
       canvas.width = bitmap.width;
@@ -11243,10 +11444,17 @@ async function loadMaskDetection(photoId, kind) {
       const bytes = new Uint8Array(bitmap.width * bitmap.height);
       for (let i = 0; i < bytes.length; i += 1) bytes[i] = pixels[i * 4];
       bitmap.close?.();
-      const result = { found, coverage, bytes, width: canvas.width, height: canvas.height };
+      const result = { found, coverage, instances, bytes, width: canvas.width, height: canvas.height };
       ui.detections.set(key, result);
       if (currentRecipe?.photoId === photoId) {
-        statusText(ui.status, found ? `已選取${LOCAL_MASK_KINDS[kind]}：約占畫面 ${Math.round(coverage * 100)}%` : '');
+        if (found) {
+          const many = part.pick && instances > 1 ? `（這張共偵測到 ${instances} 個）` : '';
+          statusText(ui.status, `已選取${part.pick ? '點選的' : ''}${name}：約占畫面 ${Math.max(1, Math.round(coverage * 100))}%${many}`);
+        } else if (part.pick) {
+          statusText(ui.status, `那個位置沒有偵測到${name}；換個地方點，或改用${part.kind === 'person' ? '「主體」' : '「人物」'}`, { warn: true });
+        } else {
+          statusText(ui.status, part.kind === 'person' ? '這張照片裡找不到人物；可以改用「主體」' : '這張照片裡找不到明顯的主體', { warn: true });
+        }
       }
       return result;
     } catch (error) {
@@ -11254,23 +11462,55 @@ async function loadMaskDetection(photoId, kind) {
       if (currentRecipe?.photoId === photoId) statusText(ui.status, error.message, { warn: true });
       return null;
     } finally {
-      if (currentRecipe?.photoId === photoId) { renderLocalMasks(); updateLocalMaskPreview(); }
+      if (currentRecipe?.photoId === photoId) { updateLocalMaskPreview(); renderLocalMasks(); }
     }
   })();
   ui.detections.set(key, { promise });
   return promise;
 }
 
-function maskLayerWeights(photoId, mask, detection) {
+function previewGrid() {
+  const canvas = elements.viewerCanvas;
+  const width = canvas.width || 1;
+  const height = canvas.height || 1;
+  const scale = Math.min(1, 800 / Math.max(width, height)); // preview mask grid edge
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), aspect: width / height };
+}
+
+/** Feathered, inverted, combined weights of one mask on the preview grid, or null while detecting. */
+function maskLayer(photoId, mask, grid) {
   const ui = maskUi();
-  const key = `${photoId}:${mask.kind}:${mask.feather}:${mask.invert ? 1 : 0}`;
-  let weights = ui.weights.get(key);
-  if (!weights) {
-    weights = weightsToBytes(maskWeights(detection.bytes, detection.width, detection.height, { feather: mask.feather, invert: mask.invert }));
-    if (ui.weights.size > 12) ui.weights.clear();
-    ui.weights.set(key, weights);
+  const aiWeights = [];
+  const pending = [];
+  for (const part of mask.components) {
+    if (!isAiComponent(part)) { aiWeights.push(null); continue; }
+    const key = detectionKey(photoId, part);
+    const detection = ui.detections.get(key);
+    if (!detection || !('found' in detection)) { pending.push(part); aiWeights.push(null); continue; }
+    if (!detection.found) { aiWeights.push(null); continue; }
+    const gridKey = `${key}:${grid.width}x${grid.height}`;
+    let weights = ui.resampled.get(gridKey);
+    if (!weights) {
+      weights = resampleMask(detection.bytes, detection.width, detection.height, grid.width, grid.height);
+      if (ui.resampled.size > 16) ui.resampled.clear();
+      ui.resampled.set(gridKey, weights);
+    }
+    aiWeights.push(weights);
   }
-  return { key, weights };
+  if (pending.length) {
+    for (const part of pending) if (!ui.detections.get(detectionKey(photoId, part))) loadMaskDetection(photoId, part);
+    return null;
+  }
+  const key = JSON.stringify([photoId, grid.width, grid.height, mask.components, mask.feather, mask.invert]);
+  let layer = ui.layers.get(key);
+  if (!layer) {
+    const combined = composeMaskParts(mask.components, grid.width, grid.height, aiWeights, { aspect: grid.aspect });
+    const weights = finishWeights(combined, grid.width, grid.height, { feather: mask.feather, invert: mask.invert });
+    layer = { key, bytes: weightsToBytes(weights), coverage: weightCoverage(weights) };
+    if (ui.layers.size > 24) ui.layers.clear();
+    ui.layers.set(key, layer);
+  }
+  return layer;
 }
 
 function updateLocalMaskPreview() {
@@ -11278,21 +11518,34 @@ function updateLocalMaskPreview() {
   if (!ui || !lookPreview?.supported) return;
   const photoId = currentRecipe?.photoId;
   const selected = ui.selected;
+  const grid = previewGrid();
   const layers = [];
   let overlay = -1;
+  let coverageChanged = false;
   for (const mask of draftLocalMasks ?? []) {
     const isSelected = mask.id === selected;
+    if (!photoId) continue;
+    const layer = maskLayer(photoId, mask, grid);
+    if (!layer) continue;
+    if (ui.coverage.get(mask.id) !== layer.coverage) { ui.coverage.set(mask.id, layer.coverage); coverageChanged = true; }
     if (!mask.enabled && !isSelected) continue;
     if (!localMaskHasEffect(mask) && !isSelected) continue;
-    const detection = ui.detections.get(`${photoId}:${mask.kind}`);
-    if (!detection || !('found' in detection)) { if (photoId && !detection) loadMaskDetection(photoId, mask.kind); continue; }
-    if (!detection.found && !mask.invert) continue;
-    const { key, weights } = maskLayerWeights(photoId, mask, detection);
     const adjust = mask.enabled ? mask : Object.fromEntries(Object.keys(LOCAL_ADJUST_FIELDS).map((field) => [field, 0]));
-    if (isSelected && ui.overlay.checked && !maskPanelHidden()) overlay = layers.length;
-    layers.push({ key: `${key}:${detection.width}`, weights, width: detection.width, height: detection.height, adjust });
+    if (isSelected && (ui.overlay.checked || ui.interaction) && !maskPanelHidden()) overlay = layers.length;
+    layers.push({ key: layer.key, weights: layer.bytes, width: grid.width, height: grid.height, adjust });
   }
   lookPreview.setLocalMasks(layers, overlay);
+  if (coverageChanged && !ui.interaction?.drag) renderMaskCoverage();
+}
+
+// Coverage numbers only: re-rendering the whole list mid-drag would steal focus.
+function renderMaskCoverage() {
+  const ui = maskUi();
+  draftLocalMasks.forEach((mask, index) => {
+    const note = ui.list.children[index]?.querySelector('.mask-note');
+    const coverage = ui.coverage.get(mask.id);
+    if (note) note.textContent = coverage == null ? '' : coverage < 0.002 ? '沒選到' : `${Math.max(1, Math.round(coverage * 100))}%`;
+  });
 }
 
 // The red selection tint shows only while the mask panel is in view.
@@ -11305,11 +11558,21 @@ function maskPanelHidden() {
   const ui = maskUi();
   if (!ui) return;
   for (const button of ui.addButtons) button.addEventListener('click', () => addLocalMask(button.dataset.maskAdd));
+  for (const button of ui.partButtons) button.addEventListener('click', () => addMaskPart(button.dataset.partAdd));
+  ui.drawCancel.addEventListener('click', () => { endMaskInteraction(); renderLocalMasks(); updateLocalMaskPreview(); });
   ui.invert.addEventListener('change', () => { draftCheckpoint(); updateSelectedMask({ invert: ui.invert.checked }); });
   ui.overlay.addEventListener('change', updateLocalMaskPreview);
   ui.feather.addEventListener('input', () => updateSelectedMask({ feather: Number(ui.feather.value) }));
   ui.feather.addEventListener('dblclick', () => updateSelectedMask({ feather: DEFAULT_FEATHER }));
   document.querySelector('.tool-group[data-tool="masks"]')?.addEventListener('toggle', updateLocalMaskPreview);
+  // Capture phase: while picking or drawing, the photo's own gestures (swipe,
+  // zoom, press-to-compare) must not see these pointers.
+  elements.viewerStage.addEventListener('pointerdown', maskPointerDown, { capture: true });
+  elements.viewerStage.addEventListener('pointermove', maskPointerMove, { capture: true });
+  for (const type of ['pointerup', 'pointercancel']) elements.viewerStage.addEventListener(type, maskPointerUp, { capture: true });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && ui.interaction) { event.preventDefault(); endMaskInteraction(); renderLocalMasks(); updateLocalMaskPreview(); }
+  }, { capture: true });
   renderLocalMasks();
 })();
 
