@@ -3467,14 +3467,28 @@ function setMobileTool(tool) {
   for (const button of document.querySelectorAll('[data-mobile-tool]')) {
     const active = button.dataset.mobileTool === mobileTool;
     button.classList.toggle('active', active);
-    if (active) {
-      // Scroll only the tab strip; scrollIntoView would also scroll the sheet.
-      const strip = button.parentElement;
-      strip.scrollLeft = button.offsetLeft - (strip.clientWidth - button.offsetWidth) / 2;
-    }
   }
+  centreActiveToolTab();
   elements.editor.scrollTop = 0;
   updateLocalMaskPreview();
+}
+
+// Scroll only the tab strip (scrollIntoView would also scroll the sheet). The
+// strip is often hidden when the tool is chosen (editor closed), which leaves
+// it at the far left with the chosen tab cut off, so this runs again whenever
+// the strip gets a size: opening the editor, rotating a tablet.
+function centreActiveToolTab({ onlyIfCut = false } = {}) {
+  const button = document.querySelector('.mobile-tool-tabs button.active[data-mobile-tool]');
+  const strip = button?.parentElement;
+  if (!strip || !strip.clientWidth) return;
+  const left = button.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
+  const inset = 16;
+  if (onlyIfCut && left >= strip.scrollLeft + inset && left + button.offsetWidth <= strip.scrollLeft + strip.clientWidth - inset) return;
+  strip.scrollLeft = left - (strip.clientWidth - button.offsetWidth) / 2;
+}
+if (typeof ResizeObserver === 'function') {
+  const strip = document.querySelector('.mobile-tool-tabs');
+  if (strip) new ResizeObserver(() => centreActiveToolTab({ onlyIfCut: true })).observe(strip);
 }
 
 // Phone edit sheet: two heights. The handle toggles on tap, or follows a

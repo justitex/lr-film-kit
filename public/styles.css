@@ -974,6 +974,8 @@ select:not([multiple]):not([size]):disabled { opacity: .55; }
   .editor .mobile-tool-tabs button { flex: none; min-height: 2.5rem; border-radius: 999px; padding: .4rem .85rem; font-size: .78rem; white-space: nowrap; }
   .editor .mobile-tool-tabs button.active { border-color: var(--accent); background: #463522; color: var(--ink); }
   .editor .mobile-tool-tabs { order: -1; }
+  /* The 簡易／專業 row sits above the chips (D-107): no negative margin, or the chips cover it. */
+  .editor .edit-mode-row + .mobile-tool-tabs { margin-top: 0; }
 }
 /* Full canvas (tablet and desktop). */
 @media (max-width: 650px) { .canvas-tool { display: none; } }
