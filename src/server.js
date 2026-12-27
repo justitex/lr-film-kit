@@ -41,7 +41,7 @@ import { SmartCollectionStore } from './smart-collections.js';
 import { isInside, resolveInside } from './path-policy.js';
 import { markerXmp, portabilityManifest, sidecarNameFor } from './portability.js';
 import { PortraitSmoother, PortraitSmoothingError } from './portrait-smoothing.js';
-import { grayPng, LocalMasker, LocalMaskError } from './local-masks.js';
+import { grayPng, LocalMasker, LocalMaskError, validDetectorKind } from './local-masks.js';
 import { PortabilityJobStore } from './portability-jobs.js';
 import { PortabilityPackageBuilder } from './portability-worker.js';
 import {
@@ -2512,7 +2512,7 @@ async function handle(request, response) {
 
   // AI 局部遮罩 (D-108)：即時預覽用的遮罩。在即時預覽的 RAW 底圖上偵測並快取：
   // 相機內嵌預覽已做過鏡頭校正，框幅和 RAW 底圖差幾個像素，不能拿來對位。
-  const localMaskMatch = url.pathname.match(/^\/api\/photos\/([A-Za-z0-9_-]+)\/local-mask\/(person|subject)$/u);
+  const localMaskMatch = url.pathname.match(/^\/api\/photos\/([A-Za-z0-9_-]+)\/local-mask\/(person|subject|face)$/u);
   if (localMaskMatch) {
     if (request.method !== 'GET') return json(response, 405, { error: 'Method not allowed' });
     const item = catalog.get(localMaskMatch[1]);
@@ -2532,7 +2532,13 @@ async function handle(request, response) {
         if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return json(response, 400, { error: 'x and y must be between 0 and 1' });
         pick = { x, y };
       }
-      const detected = await localMasker.previewMask(base, localMaskMatch[2], pick);
+      // 臉部五官 (D-111)：?parts=skin,lips…
+      let kind = localMaskMatch[2];
+      if (kind === 'face') {
+        kind = `face:${url.searchParams.get('parts') || 'skin'}`;
+        if (!validDetectorKind(kind)) return json(response, 400, { error: 'Unknown face parts' });
+      }
+      const detected = await localMasker.previewMask(base, kind, pick);
       const png = grayPng(detected.mask, detected.width, detected.height);
       response.writeHead(200, {
         ...securityHeaders,
@@ -2540,7 +2546,7 @@ async function handle(request, response) {
         'Content-Length': png.length,
         'Cache-Control': 'private, no-cache',
         'X-Mask-Found': detected.found ? '1' : '0',
-        'X-Mask-Coverage': String(Math.round(detected.coverage * 1000) / 1000),
+        'X-Mask-Coverage': detected.coverage.toPrecision(3),
         'X-Mask-Instances': String(detected.instances ?? 0),
       });
       return response.end(png);

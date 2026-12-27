@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { inflateSync } from 'node:zlib';
 import {
-  activeLocalMasks, applyLocalLayers, composeMaskParts, featherRadius, gradientWeight, guidedFilter, LOCAL_MASK_LIMIT,
+  activeLocalMasks, applyLocalLayers, composeMaskParts, detectorKind, featherRadius, gradientWeight, guidedFilter, LOCAL_MASK_LIMIT,
   localAdjustPixel, MASK_COMPONENT_LIMIT, maskPartsLabel, maskWeights, newLocalMask, newMaskComponent, normalizeLocalMask,
   normalizeLocalMasks, outputMapping, refineMask, resampleMask,
 } from '../public/local-adjust.js';
-import { grayPng, jpegSize, LocalMasker } from '../src/local-masks.js';
+import { grayPng, jpegSize, LocalMasker, validDetectorKind } from '../src/local-masks.js';
 import { normalizeRecipe, RecipeStore } from '../src/recipes.js';
 
 const ZERO = { exposure: 0, contrast: 0, highlights: 0, shadows: 0, temperature: 0, tint: 0, saturation: 0, clarity: 0 };
@@ -201,4 +201,40 @@ test('picked points are passed to the detector in output coordinates', async () 
   // 0.25 → (0.25 − 0.2) / 0.6; 0.1 is cropped away so it is never detected.
   assert.equal(picked.length, 1);
   assert.ok(Math.abs(picked[0].pick.x - 0.05 / 0.6) < 1e-9 && Math.abs(picked[0].pick.y - 0.5) < 1e-9);
+});
+
+test('face parts are validated, ordered and named for the detector', () => {
+  const mask = newLocalMask('face', 'f1');
+  assert.deepEqual(mask.components, [{ kind: 'face', mode: 'add', pick: null, parts: ['skin'] }]);
+  assert.equal(mask.feather, 6);
+  const part = normalizeLocalMask({ id: 'f2', components: [{ kind: 'face', parts: ['lips', 'iris', 'lips'], pick: { x: 0.4, y: 0.3 } }] }).components[0];
+  assert.deepEqual(part.parts, ['iris', 'lips']);
+  assert.equal(detectorKind(part), 'face:iris,lips');
+  assert.equal(detectorKind({ kind: 'person', pick: null }), 'person');
+  assert.equal(maskPartsLabel({ components: [part] }), '臉部（虹膜、嘴唇，點選）');
+  assert.throws(() => normalizeLocalMask({ id: 'f3', components: [{ kind: 'face', parts: [] }] }));
+  assert.throws(() => normalizeLocalMask({ id: 'f3', components: [{ kind: 'face', parts: ['nose'] }] }));
+  // Missing parts (hand-written recipes) mean skin.
+  assert.deepEqual(normalizeLocalMask({ id: 'f4', components: [{ kind: 'face' }] }).components[0].parts, ['skin']);
+  for (const kind of ['person', 'subject', 'face:skin', 'face:teeth,eyes']) assert.ok(validDetectorKind(kind), kind);
+  for (const kind of ['face', 'face:', 'face:nose', 'face:skin;rm', 'sky', '../x']) assert.ok(!validDetectorKind(kind), kind);
+});
+
+test('face detections pass the face parts to the detector, and tiny ones still count', async () => {
+  const calls = [];
+  const masker = new LocalMasker({
+    projectRoot: '/nonexistent', dataRoot: '/nonexistent',
+    runner: async () => { throw new Error('unused'); },
+  });
+  masker.detect = async (path, kind) => {
+    calls.push(kind);
+    const mask = new Uint8Array(100 * 100);
+    if (kind.startsWith('face:')) mask[5050] = 255; // one pixel in ten thousand
+    return { width: 100, height: 100, mask, coverage: kind === 'none' ? 0 : 0.0001, found: kind !== 'none', luma: new Float32Array(10000).fill(0.5), rgb: new Uint8Array(30000) };
+  };
+  const mask = { ...newLocalMask('face', 'f'), feather: 0, exposure: 1, components: [{ kind: 'face', mode: 'add', pick: null, parts: ['eyes', 'lips'] }] };
+  const result = await masker.applyJpeg('/nonexistent/a.jpg', [mask], { recipe: {}, metadata: { width: 6000, height: 4000 } }).catch((error) => ({ error }));
+  assert.deepEqual(calls.filter((kind) => kind !== 'none'), ['face:eyes,lips']);
+  // Kept as a layer, it goes on to decode the (missing) JPEG instead of returning "not applied".
+  assert.ok(result.error, `a one-pixel face part must not be dropped as empty: ${JSON.stringify(result)}`);
 });

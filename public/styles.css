@@ -1389,7 +1389,9 @@ dialog.tour-dialog > .sheet-form { box-sizing: border-box; display: flex; flex-d
 
 /* AI 局部遮罩 (D-108) */
 .mask-intro { margin: .1rem 0 .5rem; color: var(--muted); font-size: .74rem; line-height: 1.45; }
-.mask-add { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; margin-bottom: .45rem; }
+.mask-add { display: grid; grid-template-columns: repeat(6, 1fr); gap: .4rem; margin-bottom: .45rem; }
+.mask-add button { grid-column: span 2; padding-inline: .2rem; }
+.mask-add button:nth-child(n + 4) { grid-column: span 3; }
 .mask-list { display: grid; gap: .3rem; margin: 0 0 .5rem; padding: 0; list-style: none; }
 .mask-item { display: flex; align-items: center; gap: .35rem; border: 1px solid var(--line); border-radius: .5rem; padding: .25rem .35rem; font-size: .76rem; }
 .mask-item.is-selected { border-color: var(--accent); }
@@ -1399,7 +1401,12 @@ dialog.tour-dialog > .sheet-form { box-sizing: border-box; display: flex; flex-d
 .mask-toggle, .mask-remove { background: none; border: 1px solid var(--line); border-radius: .4rem; color: var(--ink); font: inherit; font-size: .7rem; padding: .15rem .45rem; cursor: pointer; }
 .mask-toggle:disabled, .mask-remove:disabled { opacity: .45; cursor: default; }
 .mask-editor { border-top: 1px solid var(--line); padding-top: .45rem; }
-/* 遮罩的組成塊 (D-110) */
+/* 遮罩的組成塊 (D-110)；臉部部位 (D-111) */
+.mask-part.has-face-parts { flex-wrap: wrap; }
+.mask-face-parts { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: .25rem; padding: .1rem 0 .15rem; }
+.mask-face-parts button { background: none; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font: inherit; font-size: .7rem; padding: .12rem .55rem; cursor: pointer; }
+.mask-face-parts button[aria-pressed="true"] { border-color: var(--accent); color: var(--ink); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.mask-face-parts button:disabled { opacity: .45; cursor: default; }
 .mask-parts { display: grid; gap: .25rem; margin: 0 0 .4rem; padding: 0; list-style: none; }
 .mask-part { display: flex; align-items: center; gap: .3rem; font-size: .74rem; padding: .15rem .25rem; border-radius: .4rem; background: var(--panel-2, rgba(127,127,127,.08)); }
 .mask-part.is-active { outline: 1px solid var(--accent); }
@@ -1415,4 +1422,5 @@ dialog.tour-dialog > .sheet-form { box-sizing: border-box; display: flex; flex-d
 @media (pointer: coarse) {
   .mask-pick, .mask-toggle, .mask-remove { min-height: 2.25rem; }
   .mask-part-action, .mask-part-remove, .mask-part-add button, .mask-draw button, .mask-part-mode, #mask-part-mode { min-height: 2.1rem; }
+  .mask-face-parts button { min-height: 2rem; padding-inline: .7rem; }
 }

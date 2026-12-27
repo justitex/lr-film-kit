@@ -35,10 +35,10 @@ import {
 } from './memory-collage.js';
 import { LookPreview } from './look-preview.js?v=13';
 import {
-  composeMaskParts, DEFAULT_FEATHER, finishWeights, isAiComponent, LOCAL_ADJUST_FIELDS, LOCAL_ADJUST_LABELS,
+  composeMaskParts, DEFAULT_FEATHER, detectorKind, FACE_PARTS, finishWeights, isAiComponent, MASK_EMPTY_COVERAGE, LOCAL_ADJUST_FIELDS, LOCAL_ADJUST_LABELS,
   LOCAL_MASK_LIMIT, localMaskHasEffect, MASK_COMPONENT_KINDS, MASK_COMPONENT_LIMIT, MASK_COMPONENT_MODES,
   maskPartsLabel, newLocalMask, newMaskComponent, resampleMask, weightCoverage, weightsToBytes,
-} from './local-adjust.js?v=2';
+} from './local-adjust.js?v=3';
 import { applyStyleToRecipe, describeStyleSettings, styleLookFields, styleSettingsFromRecipe } from './style-merge.js?v=2';
 import { groupsInRecipe, pickRecipeGroups } from './recipe-groups.js';
 import { AUTO_TONE_FIELDS, analyzePixels, autoToneFromStats, blendAutoTone } from './auto-tone.js?v=1';
@@ -11141,7 +11141,19 @@ function selectedMask() {
 
 function partName(part) {
   if (!isAiComponent(part)) return MASK_COMPONENT_KINDS[part.kind];
+  if (part.kind === 'face') return `臉部（${part.pick ? '點選的那張臉' : '所有臉'}）`;
   return `${MASK_COMPONENT_KINDS[part.kind]}（${part.pick ? '點選的那個' : '全部'}）`;
+}
+
+// Share of the frame for list notes and status lines.
+function coverageText(coverage) {
+  if (coverage < MASK_EMPTY_COVERAGE) return '沒選到';
+  return coverage < 0.01 ? '不到 1%' : `${Math.round(coverage * 100)}%`;
+}
+
+function detectionName(part) {
+  if (part.kind !== 'face') return MASK_COMPONENT_KINDS[part.kind];
+  return `臉部${part.parts.map((name) => FACE_PARTS[name]).join('、')}`;
 }
 
 function renderLocalMasks() {
@@ -11163,7 +11175,7 @@ function renderLocalMasks() {
     pick.addEventListener('click', () => { ui.selected = mask.id; endMaskInteraction(); renderLocalMasks(); updateLocalMaskPreview(); });
     const note = Object.assign(document.createElement('span'), { className: 'mask-note' });
     const coverage = ui.coverage.get(mask.id);
-    note.textContent = coverage == null ? '' : coverage < 0.002 ? '沒選到' : `${Math.max(1, Math.round(coverage * 100))}%`;
+    note.textContent = coverage == null ? '' : coverageText(coverage);
     const toggle = Object.assign(document.createElement('button'), {
       type: 'button', className: 'mask-toggle', textContent: mask.enabled ? '隱藏' : '顯示', disabled: !editable,
     });
@@ -11201,12 +11213,12 @@ function renderLocalMasks() {
     const action = Object.assign(document.createElement('button'), { type: 'button', className: 'mask-part-action', disabled: !editable });
     if (isAiComponent(part)) {
       action.textContent = active ? '點照片…' : part.pick ? '改點' : '點選';
-      action.title = '點照片上的一個人或物件，只選那一個';
+      action.title = part.kind === 'face' ? '點照片上的一張臉，只選那張臉' : '點照片上的一個人或物件，只選那一個';
       action.addEventListener('click', () => startMaskInteraction(mask.id, index, 'pick'));
       row.append(action);
       if (part.pick) {
         const all = Object.assign(document.createElement('button'), { type: 'button', className: 'mask-part-action', textContent: '全部', disabled: !editable });
-        all.title = `改回選取全部的${MASK_COMPONENT_KINDS[part.kind]}`;
+        all.title = part.kind === 'face' ? '改回選取所有的臉' : `改回選取全部的${MASK_COMPONENT_KINDS[part.kind]}`;
         all.addEventListener('click', () => updatePart(mask.id, index, { pick: null }));
         row.append(all);
       }
@@ -11227,6 +11239,27 @@ function renderLocalMasks() {
       })));
       row.append(remove);
     }
+    if (part.kind !== 'face') return row;
+    // 臉部五官 (D-111)：選要哪些部位，改了就重新偵測。
+    const chips = Object.assign(document.createElement('div'), { className: 'mask-face-parts' });
+    chips.setAttribute('role', 'group');
+    chips.setAttribute('aria-label', '臉部的哪些部位');
+    for (const [name, text] of Object.entries(FACE_PARTS)) {
+      const on = part.parts.includes(name);
+      const chip = Object.assign(document.createElement('button'), { type: 'button', textContent: text, disabled: !editable });
+      chip.dataset.facePart = name;
+      chip.setAttribute('aria-pressed', String(on));
+      chip.addEventListener('click', () => {
+        const parts = on ? part.parts.filter((entry) => entry !== name) : [...part.parts, name];
+        if (!parts.length) { statusText(ui.status, '臉部至少要選一個部位。', { warn: true }); return; }
+        const next = Object.keys(FACE_PARTS).filter((entry) => parts.includes(entry));
+        updatePart(mask.id, index, { parts: next });
+        loadMaskDetection(currentRecipe.photoId, { ...part, parts: next });
+      });
+      chips.append(chip);
+    }
+    row.classList.add('has-face-parts');
+    row.append(chips);
     return row;
   }));
   for (const button of ui.partButtons) button.disabled = !editable || mask.components.length >= MASK_COMPONENT_LIMIT;
@@ -11411,7 +11444,7 @@ function maskPointerUp(event) {
 // ---- 偵測與組合 ----
 
 function detectionKey(photoId, part) {
-  return `${photoId}:${part.kind}:${part.pick ? `${part.pick.x},${part.pick.y}` : 'all'}`;
+  return `${photoId}:${detectorKind(part)}:${part.pick ? `${part.pick.x},${part.pick.y}` : 'all'}`;
 }
 
 /** Raw (refined) AI mask for the preview, fetched once per photo, kind and point. */
@@ -11421,11 +11454,14 @@ async function loadMaskDetection(photoId, part) {
   const known = ui.detections.get(key);
   if (known?.promise) return known.promise;
   if (known && 'found' in known) return known;
-  const name = MASK_COMPONENT_KINDS[part.kind];
+  const name = detectionName(part);
   const promise = (async () => {
     statusText(ui.status, `正在偵測${name}…（第一次約需數秒）`);
     try {
-      const query = part.pick ? `?x=${part.pick.x}&y=${part.pick.y}` : '';
+      const params = new URLSearchParams();
+      if (part.pick) { params.set('x', String(part.pick.x)); params.set('y', String(part.pick.y)); }
+      if (part.kind === 'face') params.set('parts', part.parts.join(','));
+      const query = params.size ? `?${params}` : '';
       const response = await fetch(`/api/photos/${encodeURIComponent(photoId)}/local-mask/${part.kind}${query}`);
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
@@ -11448,8 +11484,13 @@ async function loadMaskDetection(photoId, part) {
       ui.detections.set(key, result);
       if (currentRecipe?.photoId === photoId) {
         if (found) {
-          const many = part.pick && instances > 1 ? `（這張共偵測到 ${instances} 個）` : '';
-          statusText(ui.status, `已選取${part.pick ? '點選的' : ''}${name}：約占畫面 ${Math.max(1, Math.round(coverage * 100))}%${many}`);
+          const unit = part.kind === 'face' ? '張臉' : '個';
+          const many = part.pick && instances > 1 ? `（這張共偵測到 ${instances} ${unit}）` : '';
+          const faces = part.kind === 'face' && !part.pick && instances > 1 ? `（${instances} 張臉）` : '';
+          const share = coverageText(coverage);
+          statusText(ui.status, `已選取${part.pick ? '點選的' : ''}${name}${faces}：約占畫面 ${share}${many}`);
+        } else if (part.kind === 'face') {
+          statusText(ui.status, part.pick ? '那個位置沒有偵測到臉；請點在臉上' : '這張照片裡找不到臉（太小、側臉或被遮住時偵測不到）', { warn: true });
         } else if (part.pick) {
           statusText(ui.status, `那個位置沒有偵測到${name}；換個地方點，或改用${part.kind === 'person' ? '「主體」' : '「人物」'}`, { warn: true });
         } else {
@@ -11544,7 +11585,7 @@ function renderMaskCoverage() {
   draftLocalMasks.forEach((mask, index) => {
     const note = ui.list.children[index]?.querySelector('.mask-note');
     const coverage = ui.coverage.get(mask.id);
-    if (note) note.textContent = coverage == null ? '' : coverage < 0.002 ? '沒選到' : `${Math.max(1, Math.round(coverage * 100))}%`;
+    if (note) note.textContent = coverage == null ? '' : coverageText(coverage);
   });
 }
 

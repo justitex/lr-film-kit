@@ -9,7 +9,15 @@ import { FULL_CROP, fitCropToRotation, hasCropRect, recipeCropRect } from './geo
 export const LOCAL_MASK_KINDS = Object.freeze({
   person: '人物',
   subject: '主體',
+  face: '臉部',
 });
+// 臉部五官 (D-111)，依顯示順序；偵測器以 face:<部位,…> 指定。
+export const FACE_PARTS = Object.freeze({
+  skin: '皮膚', brows: '眉毛', eyes: '眼睛', sclera: '眼白', iris: '虹膜', lips: '嘴唇', teeth: '牙齒',
+});
+// Below this share of the frame a mask counts as empty (a mouth in a
+// full-length shot is about 0.01 %).
+export const MASK_EMPTY_COVERAGE = 0.00001;
 export const MASK_COMPONENT_KINDS = Object.freeze({
   ...LOCAL_MASK_KINDS,
   linear: '線性漸層',
@@ -52,12 +60,19 @@ function bounded(value, field, minimum, maximum) {
 export function newMaskComponent(kind, mode = 'add') {
   const shape = kind === 'linear'
     ? { x1: 0.5, y1: 0.3, x2: 0.5, y2: 0.7 }
-    : kind === 'radial' ? { cx: 0.5, cy: 0.5, rx: 0.25, ry: 0.25 } : { pick: null };
+    : kind === 'radial' ? { cx: 0.5, cy: 0.5, rx: 0.25, ry: 0.25 }
+      : kind === 'face' ? { pick: null, parts: ['skin'] } : { pick: null };
   return normalizeMaskComponent({ kind, mode, ...shape }, mode === 'add' ? 0 : 1);
 }
 
 export function newLocalMask(kind, id) {
-  return normalizeLocalMask({ id, components: [newMaskComponent(kind)] });
+  // Face parts are small: a lighter default feather keeps lips and eyes crisp.
+  return normalizeLocalMask({ id, components: [newMaskComponent(kind)], ...(kind === 'face' ? { feather: 6 } : {}) });
+}
+
+/** The detector's name for an AI part: person, subject or face:skin,lips… */
+export function detectorKind(component) {
+  return component.kind === 'face' ? `face:${component.parts.join(',')}` : component.kind;
 }
 
 function point(value, field) {
@@ -85,6 +100,13 @@ export function normalizeMaskComponent(input, index = 0) {
   const pick = input.pick === null || input.pick === undefined
     ? null
     : { x: bounded(input.pick?.x, 'pick.x', 0, 1), y: bounded(input.pick?.y, 'pick.y', 0, 1) };
+  if (kind === 'face') {
+    const requested = new Set((Array.isArray(input.parts) ? input.parts : ['skin']).map(String));
+    for (const part of requested) if (!Object.hasOwn(FACE_PARTS, part)) throw new TypeError(`masks.components.parts must be among: ${Object.keys(FACE_PARTS).join(', ')}`);
+    const parts = Object.keys(FACE_PARTS).filter((part) => requested.has(part));
+    if (!parts.length) throw new TypeError('臉部遮罩至少要選一個部位');
+    return { kind, mode, pick, parts };
+  }
   return { kind, mode, pick };
 }
 
@@ -442,7 +464,9 @@ export function outputMapping(recipe, baseAspect) {
 export function maskPartsLabel(mask) {
   const sign = { add: ' + ', subtract: ' − ', intersect: ' ∩ ' };
   return mask.components.map((component, index) => {
-    const name = MASK_COMPONENT_KINDS[component.kind] + (isAiComponent(component) && component.pick ? '（點選）' : '');
+    const parts = component.kind === 'face' ? component.parts.map((part) => FACE_PARTS[part]).join('、') : '';
+    const notes = [parts, isAiComponent(component) && component.pick ? '點選' : ''].filter(Boolean).join('，');
+    const name = MASK_COMPONENT_KINDS[component.kind] + (notes ? `（${notes}）` : '');
     return index === 0 ? name : `${sign[component.mode]}${name}`;
   }).join('');
 }

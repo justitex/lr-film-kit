@@ -9,8 +9,8 @@ import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { deflateSync } from 'node:zlib';
 import {
-  activeLocalMasks, boxBlur, clarityRadius, composeMaskParts, finishWeights, isAiComponent, LOCAL_ADJUST_FIELDS,
-  LOCAL_MASK_KINDS, LOCAL_MASK_VERSION, outputMapping, refineMask, resampleMask, rgbLuma, weightCoverage,
+  activeLocalMasks, boxBlur, clarityRadius, composeMaskParts, detectorKind, FACE_PARTS, finishWeights, isAiComponent,
+  LOCAL_ADJUST_FIELDS, LOCAL_MASK_KINDS, LOCAL_MASK_VERSION, MASK_EMPTY_COVERAGE, outputMapping, refineMask, resampleMask, rgbLuma, weightCoverage,
 } from '../public/local-adjust.js';
 import { renderedImageSize } from '../public/geometry-tools.js';
 
@@ -91,6 +91,15 @@ function runPixelWorker(payload) {
   });
 }
 
+/** person, subject, or face:<parts> with known parts in any order. */
+export function validDetectorKind(kind) {
+  if (Object.hasOwn(LOCAL_MASK_KINDS, kind) && kind !== 'face') return true;
+  const match = /^face:([a-z,]+)$/u.exec(kind);
+  if (!match) return false;
+  const parts = match[1].split(',');
+  return parts.length > 0 && parts.every((part) => Object.hasOwn(FACE_PARTS, part));
+}
+
 export class LocalMasker {
   constructor({
     projectRoot, dataRoot, cacheRoot = dataRoot, ffmpegPath = '/opt/homebrew/bin/ffmpeg', runner = execFileAsync,
@@ -142,7 +151,7 @@ export class LocalMasker {
    * kind 'none' only returns the RGB (gradient-only masks need it for clarity).
    */
   async detect(imagePath, kind, maxEdge, pick = null) {
-    if (kind !== 'none' && !Object.hasOwn(LOCAL_MASK_KINDS, kind)) throw new LocalMaskError('不支援的遮罩種類');
+    if (kind !== 'none' && !validDetectorKind(kind)) throw new LocalMaskError('不支援的遮罩種類');
     const tool = await this.ensureTool();
     await mkdir(this.maskCacheRoot, { recursive: true });
     const token = randomUUID();
@@ -168,7 +177,9 @@ export class LocalMasker {
       for (let i = 0; i < lumaBytes.length; i += 1) lumaBytes[i] = Math.round(luma[i] * 255);
       const { mask, coverage } = info.found ? refineMask(rough, lumaBytes, width, height) : { mask: new Uint8Array(width * height), coverage: 0 };
       return {
-        width, height, mask, coverage, found: Boolean(info.found) && coverage > 0.002, rgb, luma,
+        // Whole people and subjects under 0.2 % are noise; face parts can be that small.
+        width, height, mask, coverage, rgb, luma,
+        found: Boolean(info.found) && coverage > (kind.startsWith('face:') ? MASK_EMPTY_COVERAGE : 0.002),
         instances: Number(info.instances) || 0,
       };
     } finally {
@@ -180,7 +191,7 @@ export class LocalMasker {
   async previewMask(previewPath, kind, pick = null) {
     const digest = await sha256File(previewPath);
     const where = pick ? `-at${Math.round(pick.x * 1000)}x${Math.round(pick.y * 1000)}` : '';
-    const key = `${digest.slice(0, 40)}-${kind}${where}-v${LOCAL_MASK_VERSION}`;
+    const key = `${digest.slice(0, 40)}-${kind.replace(/[:,]/gu, '_')}${where}-v${LOCAL_MASK_VERSION}`;
     const cachedMask = path.join(this.maskCacheRoot, `${key}.gray`);
     const cachedInfo = path.join(this.maskCacheRoot, `${key}.json`);
     try {
@@ -240,7 +251,7 @@ export class LocalMasker {
       return detections.get(key);
     };
     for (const mask of active) {
-      for (const component of mask.components) if (isAiComponent(component)) await detectOnce(component.kind, component.pick);
+      for (const component of mask.components) if (isAiComponent(component)) await detectOnce(detectorKind(component), component.pick);
     }
     let reference = [...detections.values()].find(Boolean);
     reference ??= await this.detect(jpegPath, 'none', RENDER_MASK_EDGE);
@@ -253,7 +264,7 @@ export class LocalMasker {
       const aiWeights = [];
       for (const component of mask.components) {
         if (!isAiComponent(component)) { aiWeights.push(null); continue; }
-        const detected = await detectOnce(component.kind, component.pick);
+        const detected = await detectOnce(detectorKind(component), component.pick);
         aiWeights.push(detected?.found
           ? resampleMask(detected.mask, detected.width, detected.height, gridWidth, gridHeight)
           : null);
@@ -263,8 +274,8 @@ export class LocalMasker {
       });
       const weights = finishWeights(combined, gridWidth, gridHeight, { feather: mask.feather, invert: mask.invert });
       const coverage = weightCoverage(weights);
-      report.push({ id: mask.id, coverage, found: coverage > 0.002 });
-      if (coverage <= 0.002) continue;
+      report.push({ id: mask.id, coverage, found: coverage > MASK_EMPTY_COVERAGE });
+      if (coverage <= MASK_EMPTY_COVERAGE) continue;
       layers.push({
         adjust: Object.fromEntries(Object.keys(LOCAL_ADJUST_FIELDS).map((field) => [field, mask[field]])),
         weights, width: gridWidth, height: gridHeight,
