@@ -1350,3 +1350,37 @@ dialog.tour-dialog > .sheet-form { box-sizing: border-box; display: flex; flex-d
 .tour-actions { display: grid; grid-template-columns: 1fr 1.6fr; gap: .6rem; flex: none; }
 .tour-actions button { min-height: 2.6rem; }
 .tour-actions button:disabled { visibility: hidden; }
+
+/* 簡易／專業、區塊重設、自動修正、快照與歷程（D-107） */
+.edit-mode-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin: .4rem 0 .3rem; }
+.edit-mode { display: inline-flex; gap: 2px; border: 1px solid var(--line); border-radius: 999px; padding: 2px; }
+.edit-mode button { min-height: 0; border: 0; border-radius: 999px; background: transparent; padding: .25rem .85rem; color: var(--muted); font-size: .74rem; }
+.edit-mode button[aria-checked="true"] { background: var(--accent); color: #17130c; font-weight: 600; }
+.edit-mode-note { flex: 1 1 12rem; margin: 0; color: var(--muted); font-size: .7rem; line-height: 1.4; }
+.edit-mode-note button { margin-left: .25rem; padding: .1rem .55rem; font-size: .7rem; }
+.editor.edit-simple [data-pro] { display: none !important; }
+.editor.video-editor .edit-mode-row { display: none; }
+.tool-switch { justify-content: flex-start; }
+.tool-switch-state { margin-left: auto; }
+.tool-reset { min-height: 0; padding: .12rem .5rem; font-size: .66rem; }
+.tool-reset:disabled { visibility: hidden; }
+.auto-tone { display: grid; gap: .35rem; margin: .1rem 0 .55rem; }
+.auto-tone > button { justify-self: start; }
+.auto-tone .geometry-status:empty { display: none; }
+.snapshot-new { display: flex; gap: .4rem; margin-bottom: .35rem; }
+.snapshot-new input { flex: 1; min-width: 0; }
+.version-list { display: grid; gap: .3rem; margin: .2rem 0 .55rem; padding: 0; list-style: none; }
+.version-list li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; border: 1px solid var(--line); border-radius: .5rem; padding: .35rem .5rem; font-size: .74rem; }
+.version-list li.current { border-color: var(--accent); }
+.version-text { display: grid; min-width: 0; }
+.version-text strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.version-text small { color: var(--muted); font-size: .68rem; }
+.version-actions { display: flex; flex: none; gap: .3rem; }
+.version-actions button { min-height: 0; padding: .2rem .6rem; font-size: .7rem; }
+@media (pointer: coarse) {
+  .edit-mode button, .tool-reset, .version-actions button, .auto-tone > button { min-height: 2.2rem; }
+}
+.version-empty { margin: .1rem 0 .4rem; color: var(--muted); font-size: .72rem; line-height: 1.45; }
+.versions-tools .detail-heading { margin: .6rem 0 .35rem; }
+.versions-tools .detail-heading:first-of-type { margin-top: .2rem; }
+.snapshot-new input, .snapshot-new button { min-height: 2.1rem; padding: .3rem .65rem; font-size: .78rem; }

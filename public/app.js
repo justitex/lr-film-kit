@@ -36,6 +36,7 @@ import {
 import { LookPreview } from './look-preview.js?v=12';
 import { applyStyleToRecipe, describeStyleSettings, styleLookFields, styleSettingsFromRecipe } from './style-merge.js?v=2';
 import { groupsInRecipe, pickRecipeGroups } from './recipe-groups.js';
+import { AUTO_TONE_FIELDS, analyzePixels, autoToneFromStats, blendAutoTone } from './auto-tone.js?v=1';
 import {
   DEFAULT_AUTO_PICK_WEIGHTS, EYE_CONTACT_PASS, EYE_CONTACT_VERSION, DEFAULT_BURST_STRENGTH, DEFAULT_SEGMENT_BONUS, DEFAULT_SEGMENT_GUARANTEE, SHOT_LABELS,
   applySegments, autoPickSegments, rankAutoPick, selectAutoPicks,
@@ -3405,7 +3406,7 @@ function renderViewerLibrary() {
 // Phone editing: one tool group at a time in a sheet under the photo.
 // ---------------------------------------------------------------------------
 
-const MOBILE_TOOLS = ['style', 'geometry', 'wb', 'light', 'color', 'hsl', 'grade', 'detail', 'lens', 'output'];
+const MOBILE_TOOLS = ['style', 'geometry', 'wb', 'light', 'color', 'hsl', 'grade', 'detail', 'lens', 'versions', 'output'];
 let mobileTool = (() => {
   try {
     const stored = localStorage.getItem('lr-film-mobile-tool');
@@ -10160,7 +10161,13 @@ function initializeToolSwitches() {
     box.dataset.toolSwitch = tool;
     label.append(box, document.createTextNode(` 套用${section.label}`));
     const state = Object.assign(document.createElement('span'), { className: 'tool-switch-state' });
-    row.append(label, state);
+    // 區塊重設 (D-107): only this section goes back to the photo's defaults.
+    const reset = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'tool-reset', textContent: '↺ 重設', title: `把${section.label}恢復成未調整（⌘Z 可退回）`,
+    });
+    reset.dataset.toolReset = tool;
+    reset.addEventListener('click', () => resetSection(tool));
+    row.append(label, state, reset);
     group.querySelector('summary')?.after(row);
     box.addEventListener('change', () => setSectionEnabled(tool, box.checked));
   }
@@ -10204,8 +10211,11 @@ function updateToolIndicators() {
     }
     const state = group?.querySelector('.tool-switch-state');
     if (state) state.textContent = off ? '已關閉' : changed ? '已調整' : '未調整';
+    const reset = group?.querySelector('[data-tool-reset]');
+    if (reset) reset.disabled = !currentDefaults || (!changed && !off);
     document.querySelector(`[data-mobile-tool="${tool}"]`)?.classList.toggle('section-changed', changed || off);
   }
+  updateEditorExtras();
 }
 
 // 風格縮圖: each style drawn on this photo's 320 px camera preview (the same
@@ -10710,6 +10720,327 @@ document.addEventListener('keydown', (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key === ',' && !event.altKey) loadLrc();
 });
 
+// ---- 簡易／專業、自動修正、區塊重設、快照與歷程 (D-107) ---------------------------
+// State lives in one lazily built object: updateToolIndicators (which calls
+// updateEditorExtras) can run before this part of the module has executed.
+/* eslint-disable no-var */
+var editorExtras;
+var PRO_TOOLS = ['hsl', 'grade', 'detail', 'lens'];
+var AUTO_TONE_LABELS = { exposure: '曝光度', toneContrast: '對比', highlights: '亮部', shadows: '陰影', whites: '白色', blacks: '黑色', vibrance: '自然飽和度' };
+/* eslint-enable no-var */
+
+function extras() {
+  if (editorExtras) return editorExtras;
+  const q = (selector) => document.querySelector(selector);
+  let mode = null;
+  try { mode = localStorage.getItem('lr-film-edit-mode'); } catch { /* optional */ }
+  editorExtras = {
+    modeButtons: [...document.querySelectorAll('[data-edit-mode]')],
+    modeNote: q('#edit-mode-note'), modeNoteText: q('#edit-mode-note-text'), showPro: q('#edit-mode-show-pro'),
+    autoButton: q('#auto-tone'), autoRow: q('#auto-tone-strength-row'), autoStrength: q('#auto-tone-strength'),
+    autoValue: q('#auto-tone-strength-value'), autoStatus: q('#auto-tone-status'),
+    versions: q('.tool-group[data-tool="versions"]'), snapshotName: q('#snapshot-name'), snapshotSave: q('#snapshot-save'),
+    snapshotList: q('#snapshot-list'), snapshotEmpty: q('#snapshot-empty'), historyList: q('#history-list'), versionsStatus: q('#versions-status'),
+    // Phones start in 簡易, wider screens in 專業; the choice is kept per device.
+    mode: mode === 'simple' || mode === 'pro' ? mode : (matchMedia('(pointer: coarse)').matches ? 'simple' : 'pro'),
+    auto: null, // { photoId, before, target, applied }
+    versionsKey: null,
+  };
+  return editorExtras;
+}
+
+function editableRaw() {
+  const photo = visiblePhotos[selectedIndex];
+  return Boolean(photo && photo.mediaType === 'raw' && currentRecipe && currentCameraSupported && !recipeSaving);
+}
+
+// Puts values into the draft (not saved), the same way 貼上設定 does.
+function loadIntoDraft(patch, { checkpoint = true } = {}) {
+  const saved = currentRecipe;
+  if (!saved) return false;
+  if (checkpoint) draftCheckpoint();
+  setRecipe({ ...saved, ...draftRecipe(), ...patch, photoId: saved.photoId, revision: saved.revision, updatedAt: saved.updatedAt });
+  currentRecipe = saved;
+  applyApproximateRecipe();
+  return true;
+}
+
+function recipeValues(recipe) {
+  const { photoId: _p, revision: _r, updatedAt: _u, isEdited: _e, ...values } = recipe ?? {};
+  return values;
+}
+
+function changedSections(before, after) {
+  return Object.keys(TOOL_SECTIONS).filter((tool) => sectionFields(tool, { ...before, ...after })
+    .some((field) => JSON.stringify(before[field] ?? null) !== JSON.stringify(after[field] ?? null)))
+    .map((tool) => TOOL_SECTIONS[tool].label);
+}
+
+function shortTime(iso) {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+// 區塊重設
+function resetSection(tool) {
+  if (!editableRaw() || !currentDefaults) return;
+  const photoId = currentRecipe.photoId;
+  const draft = draftRecipe();
+  const fields = sectionFields(tool, { ...currentDefaults, ...draft });
+  const before = Object.fromEntries(fields.map((field) => [field, draft[field]]));
+  if (toolStash.photoId === photoId) toolStash.stashes.delete(tool);
+  loadIntoDraft(Object.fromEntries(fields.map((field) => [field, currentDefaults[field]])));
+  const label = TOOL_SECTIONS[tool].label;
+  statusText(elements.recipeStatus, `已重設${label}（尚未儲存）`);
+  showUndoToast(`已重設${label}`, async () => {
+    if (currentRecipe?.photoId === photoId) loadIntoDraft(before);
+  });
+}
+
+// 簡易／專業
+function setEditMode(mode, { remember = true } = {}) {
+  const x = extras();
+  x.mode = mode === 'simple' ? 'simple' : 'pro';
+  if (remember) try { localStorage.setItem('lr-film-edit-mode', x.mode); } catch { /* optional */ }
+  elements.editor.classList.toggle('edit-simple', x.mode === 'simple');
+  for (const button of x.modeButtons) button.setAttribute('aria-checked', String(button.dataset.editMode === x.mode));
+  if (x.mode === 'simple' && PRO_TOOLS.includes(mobileTool)) setMobileTool('light');
+  updateEditorExtras();
+}
+
+function updateEditorExtras() {
+  if (!PRO_TOOLS) return; // this part of the module has not run yet
+  const x = extras();
+  if (!x.modeNote) return;
+  const draft = currentRecipe ? draftRecipe() : null;
+  // Simple mode never hides an adjustment silently: say which tools still have one.
+  const hidden = x.mode === 'simple' && draft && currentDefaults
+    ? PRO_TOOLS.filter((tool) => sectionChanged(tool, draft)).map((tool) => TOOL_SECTIONS[tool].label) : [];
+  x.modeNote.hidden = !hidden.length;
+  x.modeNoteText.textContent = hidden.length ? `專業工具裡還有調整：${hidden.join('、')}（照常套用）` : '';
+  // The strength slider only makes sense until the photo or a light slider changes.
+  if (x.auto) {
+    const same = draft && currentRecipe.photoId === x.auto.photoId && x.auto.applied
+      && AUTO_TONE_FIELDS.every((field) => Number(draft[field] ?? 0) === Number(x.auto.applied[field] ?? 0));
+    if (!same) {
+      x.auto = null;
+      statusText(x.autoStatus, '');
+    }
+  }
+  x.autoRow.hidden = !x.auto;
+  x.autoButton.disabled = !editableRaw();
+  x.snapshotSave.disabled = !editableRaw();
+  if (x.versions.open && x.versions.offsetParent !== null && currentRecipe) {
+    const key = `${currentRecipe.photoId}:${currentRecipe.revision}`;
+    if (key !== x.versionsKey) refreshVersions();
+  }
+}
+
+// 自動修正
+async function runAutoTone() {
+  const x = extras();
+  const photo = visiblePhotos[selectedIndex];
+  if (!editableRaw()) return;
+  const photoId = photo.id;
+  x.autoButton.disabled = true;
+  statusText(x.autoStatus, '分析照片中…');
+  try {
+    const response = await fetch(`/api/photos/${encodeURIComponent(photoId)}/preview?size=320&v=${PREVIEW_VERSION}`);
+    if (!response.ok) throw new Error(`讀不到預覽（${response.status}）`);
+    const bitmap = await createImageBitmap(await response.blob());
+    const canvas = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close?.();
+    const target = autoToneFromStats(analyzePixels(context.getImageData(0, 0, canvas.width, canvas.height).data));
+    if (currentRecipe?.photoId !== photoId || !editableRaw()) return;
+    const draft = draftRecipe();
+    const before = Object.fromEntries(AUTO_TONE_FIELDS.map((field) => [field, Number(draft[field] ?? 0)]));
+    const changes = AUTO_TONE_FIELDS.filter((field) => target[field] !== before[field]);
+    if (!changes.length) {
+      statusText(x.autoStatus, '目前的設定已經和自動修正的建議一樣。');
+      return;
+    }
+    x.auto = { photoId, before, target, applied: null };
+    x.autoStrength.value = '100';
+    applyAutoStrength({ checkpoint: true });
+    const sign = (field, value) => (field === 'exposure' ? `${value > 0 ? '+' : ''}${value.toFixed(2)}` : `${value > 0 ? '+' : ''}${value}`);
+    statusText(x.autoStatus, `已調整：${changes.map((field) => `${AUTO_TONE_LABELS[field]} ${sign(field, target[field])}`).join('、')}。用下面的強度調多少，按「儲存」才生效。`);
+    showUndoToast('已自動修正光線（尚未儲存）', async () => {
+      if (currentRecipe?.photoId === photoId) loadIntoDraft(before);
+    });
+  } catch (error) {
+    statusText(x.autoStatus, `無法自動修正：${error.message}`, { warn: true });
+  } finally {
+    x.autoButton.disabled = !editableRaw();
+  }
+}
+
+function applyAutoStrength({ checkpoint = false } = {}) {
+  const x = extras();
+  if (!x.auto || currentRecipe?.photoId !== x.auto.photoId) return;
+  const strength = Number(x.autoStrength.value) / 100;
+  x.autoValue.textContent = `${Math.round(strength * 100)}%`;
+  const values = blendAutoTone(x.auto.before, x.auto.target, strength);
+  x.auto.applied = values;
+  loadIntoDraft(values, { checkpoint });
+}
+
+// 快照與歷程
+async function refreshVersions() {
+  const x = extras();
+  const photo = visiblePhotos[selectedIndex];
+  if (!photo || photo.mediaType !== 'raw' || !currentRecipe) {
+    x.snapshotList.replaceChildren();
+    x.historyList.replaceChildren();
+    return;
+  }
+  const key = `${currentRecipe.photoId}:${currentRecipe.revision}`;
+  x.versionsKey = key;
+  const id = encodeURIComponent(currentRecipe.photoId);
+  try {
+    const [history, snapshots] = await Promise.all([
+      requestJson(`/api/photos/${id}/recipe/history`),
+      requestJson(`/api/photos/${id}/recipe/snapshots`),
+    ]);
+    if (x.versionsKey !== key) return;
+    renderSnapshots(snapshots.snapshots);
+    renderHistory(history.revisions);
+    statusText(x.versionsStatus, '');
+  } catch (error) {
+    statusText(x.versionsStatus, `讀取失敗：${error.message}`, { warn: true });
+  }
+}
+
+function versionItem({ title, detail, current = false, actions = [] }) {
+  const item = document.createElement('li');
+  item.classList.toggle('current', current);
+  const text = Object.assign(document.createElement('span'), { className: 'version-text' });
+  text.append(Object.assign(document.createElement('strong'), { textContent: title }), Object.assign(document.createElement('small'), { textContent: detail }));
+  const buttons = Object.assign(document.createElement('span'), { className: 'version-actions' });
+  for (const { label, onClick, className = '', disabled = false } of actions) {
+    const button = Object.assign(document.createElement('button'), { type: 'button', textContent: label, className, disabled });
+    button.addEventListener('click', () => onClick(button));
+    buttons.append(button);
+  }
+  item.append(text, buttons);
+  return item;
+}
+
+function loadVersion(values, label) {
+  if (!editableRaw()) return;
+  const photoId = currentRecipe.photoId;
+  const before = draftRecipe();
+  loadIntoDraft(values);
+  statusText(elements.recipeStatus, `已載入${label}（尚未儲存）`);
+  showUndoToast(`已載入${label}，按「儲存」才生效`, async () => {
+    if (currentRecipe?.photoId === photoId) loadIntoDraft(before);
+  });
+}
+
+function renderSnapshots(snapshots) {
+  const x = extras();
+  x.snapshotEmpty.hidden = snapshots.length > 0;
+  x.snapshotList.replaceChildren(...snapshots.map((snapshot) => versionItem({
+    title: snapshot.name,
+    detail: shortTime(snapshot.createdAt),
+    actions: [
+      { label: '載入', onClick: () => loadVersion(snapshot.recipe, `快照「${snapshot.name}」`) },
+      { label: '刪除', className: 'danger-action', onClick: (button) => deleteSnapshot(snapshot, button) },
+    ],
+  })));
+}
+
+function renderHistory(revisions) {
+  const x = extras();
+  const items = revisions.map((revision, index) => {
+    const previous = revisions[index + 1] ?? (revision.revision === 1 ? currentDefaults : null);
+    const changes = previous ? changedSections(recipeValues(previous), recipeValues(revision)) : null;
+    const what = revision.revision === 1 ? '第一次儲存' : changes == null ? '' : changes.length ? `改了${changes.join('、')}` : '沒有變更';
+    const current = revision.revision === currentRecipe?.revision;
+    return versionItem({
+      title: `版本 ${revision.revision}${current ? '（目前）' : ''}`,
+      detail: [shortTime(revision.updatedAt), what].filter(Boolean).join(' · '),
+      current,
+      actions: [{ label: '載入', onClick: () => loadVersion(recipeValues(revision), `版本 ${revision.revision}`) }],
+    });
+  });
+  if (currentDefaults) {
+    items.push(versionItem({
+      title: '未編修',
+      detail: '相機原始設定',
+      actions: [{ label: '載入', onClick: () => loadVersion(recipeValues(currentDefaults), '未編修的設定') }],
+    }));
+  }
+  x.historyList.replaceChildren(...items);
+}
+
+async function saveSnapshot() {
+  const x = extras();
+  if (!editableRaw()) return;
+  const photoId = currentRecipe.photoId;
+  const name = x.snapshotName.value.trim() || `快照 ${shortTime(new Date().toISOString())}`;
+  x.snapshotSave.disabled = true;
+  try {
+    const result = await requestJson(`/api/photos/${encodeURIComponent(photoId)}/recipe/snapshots`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, recipe: draftRecipe() }),
+    });
+    if (currentRecipe?.photoId !== photoId) return;
+    x.snapshotName.value = '';
+    renderSnapshots(result.snapshots);
+    statusText(x.versionsStatus, `已存快照「${result.snapshot.name}」`);
+  } catch (error) {
+    statusText(x.versionsStatus, `無法存快照：${error.message}`, { warn: true });
+  } finally {
+    x.snapshotSave.disabled = !editableRaw();
+  }
+}
+
+// Deleting asks twice on the button itself (no browser dialog).
+async function deleteSnapshot(snapshot, button) {
+  const x = extras();
+  if (button.dataset.armed !== '1') {
+    button.dataset.armed = '1';
+    button.textContent = '確定刪除？';
+    setTimeout(() => { if (button.isConnected) { button.dataset.armed = ''; button.textContent = '刪除'; } }, 3000);
+    return;
+  }
+  const photoId = currentRecipe?.photoId;
+  if (!photoId) return;
+  button.disabled = true;
+  try {
+    const result = await requestJson(`/api/photos/${encodeURIComponent(photoId)}/recipe/snapshots/${encodeURIComponent(snapshot.id)}`, { method: 'DELETE' });
+    if (currentRecipe?.photoId !== photoId) return;
+    renderSnapshots(result.snapshots);
+    statusText(x.versionsStatus, `已刪除快照「${snapshot.name}」`);
+  } catch (error) {
+    button.disabled = false;
+    statusText(x.versionsStatus, `無法刪除：${error.message}`, { warn: true });
+  }
+}
+
+(() => {
+  const x = extras();
+  if (!x.modeNote) return;
+  for (const button of x.modeButtons) button.addEventListener('click', () => setEditMode(button.dataset.editMode));
+  x.showPro.addEventListener('click', () => setEditMode('pro'));
+  x.autoButton.addEventListener('click', runAutoTone);
+  x.autoStrength.addEventListener('input', () => applyAutoStrength());
+  x.autoStrength.addEventListener('change', () => scheduleDraftCheckpoint());
+  x.autoStrength.addEventListener('dblclick', () => { x.autoStrength.value = '100'; applyAutoStrength({ checkpoint: true }); });
+  x.versions.addEventListener('toggle', () => { if (x.versions.open) { x.versionsKey = null; updateEditorExtras(); } });
+  document.querySelector('[data-mobile-tool="versions"]')?.addEventListener('click', () => requestAnimationFrame(() => {
+    x.versionsKey = null;
+    updateEditorExtras();
+  }));
+  x.snapshotSave.addEventListener('click', saveSnapshot);
+  x.snapshotName.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); saveSnapshot(); }
+  });
+  setEditMode(x.mode, { remember: false });
+})();
+
 // ---- 新手教學 (D-105) -----------------------------------------------------
 // Shown once on a device's first visit; 設定 → 顯示與操作 → 新手教學 reopens it.
 const TOUR_KEY = 'lr-film-tour-done';
@@ -10760,7 +11091,7 @@ const TOUR_STEPS = [
       <ul>
         <li>${touchFirst ? '長按照片' : '按住 <kbd>\\</kbd>'}可以暫看編修前。</li>
         <li>編修只存成設定，不會改原始檔；需要時再輸出成 JPEG。</li>
-        <li>風格可以匯出成 XMP，給 Lightroom 使用。</li>
+        <li>「簡易／專業」切換工具多寡；「自動修正」先調一版，「快照」保存想比較的版本。</li>
       </ul>`,
   },
   {

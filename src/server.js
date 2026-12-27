@@ -2372,6 +2372,30 @@ async function handle(request, response) {
     }
   }
 
+  // 快照 (D-107)：命名保存目前的草稿；還原只回傳配方，由畫面載入草稿、按儲存才生效。
+  const snapshotMatch = url.pathname.match(/^\/api\/photos\/([A-Za-z0-9_-]+)\/recipe\/snapshots(?:\/([A-Za-z0-9-]{8,64}))?$/);
+  if (snapshotMatch) {
+    const item = catalog.get(snapshotMatch[1]);
+    if (!item) return json(response, 404, { error: 'Photo not found; refresh the catalog first' });
+    const snapshotId = snapshotMatch[2];
+    if (request.method === 'GET' && !snapshotId) return json(response, 200, { snapshots: recipes.snapshots(item.id) });
+    if (request.method === 'POST' && !snapshotId) {
+      try {
+        const body = await readJson(request, 64 * 1024);
+        const snapshot = recipes.createSnapshot(item.id, body.name, body.recipe);
+        return json(response, 201, { snapshot, snapshots: recipes.snapshots(item.id) });
+      } catch (error) {
+        if (error instanceof TypeError || error instanceof RangeError) return json(response, 400, { error: error.message });
+        throw error;
+      }
+    }
+    if (request.method === 'DELETE' && snapshotId) {
+      if (!recipes.deleteSnapshot(item.id, snapshotId)) return json(response, 404, { error: '找不到這個快照' });
+      return json(response, 200, { snapshots: recipes.snapshots(item.id) });
+    }
+    return json(response, 405, { error: 'Method not allowed' });
+  }
+
   const lookMatch = url.pathname.match(/^\/api\/camera-looks\/([A-Za-z0-9-]+)\/([A-Z0-9]+)$/u);
   if (request.method === 'GET' && lookMatch) {
     try {

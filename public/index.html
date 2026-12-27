@@ -9,7 +9,7 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-    <link rel="stylesheet" href="/styles.css?v=94">
+    <link rel="stylesheet" href="/styles.css?v=95">
   </head>
   <body>
     <header class="topbar">
@@ -615,6 +615,13 @@
             <button id="download-xmp" class="marker-download" type="button">下載這張照片的 XMP</button>
             <div id="marker-conflicts" class="marker-conflicts" hidden></div>
           </section>
+          <div class="edit-mode-row">
+            <div class="edit-mode" role="radiogroup" aria-label="編修模式">
+              <button type="button" role="radio" data-edit-mode="simple" aria-checked="false" title="只顯示常用工具">簡易</button>
+              <button type="button" role="radio" data-edit-mode="pro" aria-checked="true" title="顯示全部工具">專業</button>
+            </div>
+            <p id="edit-mode-note" class="edit-mode-note" hidden><span id="edit-mode-note-text"></span> <button id="edit-mode-show-pro" type="button">切到專業</button></p>
+          </div>
           <nav class="mobile-tool-tabs" aria-label="編修工具">
             <button type="button" class="mobile-info-chip" data-mobile-info aria-pressed="false">資訊</button>
             <button type="button" data-mobile-tool="style">風格</button>
@@ -622,10 +629,11 @@
             <button type="button" data-mobile-tool="wb">白平衡</button>
             <button type="button" data-mobile-tool="light">光線</button>
             <button type="button" data-mobile-tool="color">色彩</button>
-            <button type="button" data-mobile-tool="hsl">HSL</button>
-            <button type="button" data-mobile-tool="grade">分級</button>
-            <button type="button" data-mobile-tool="detail">細節</button>
-            <button type="button" data-mobile-tool="lens">鏡頭</button>
+            <button type="button" data-mobile-tool="hsl" data-pro>HSL</button>
+            <button type="button" data-mobile-tool="grade" data-pro>分級</button>
+            <button type="button" data-mobile-tool="detail" data-pro>細節</button>
+            <button type="button" data-mobile-tool="lens" data-pro>鏡頭</button>
+            <button type="button" data-mobile-tool="versions">版本</button>
             <button type="button" data-mobile-tool="output">輸出</button>
           </nav>
           <details class="tool-group style-tools" data-tool="style" open>
@@ -644,7 +652,7 @@
             </select>
             <button id="apply-style" type="button" hidden disabled>套用風格</button>
             <p id="style-detail" class="style-detail" aria-live="polite"></p>
-            <div class="style-library-tools">
+            <div class="style-library-tools" data-pro>
               <button id="save-style" type="button" disabled title="把目前的相機風格、光線、白平衡與 HSL 存成風格（不含裁切、鏡頭與細節）">存為風格…</button>
               <button id="import-style-xmp" type="button" title="從 Lightroom 或 Film Lab 的 XMP 預設檔建立風格">匯入 XMP…</button>
               <button id="export-style-xmp" type="button" disabled title="把選取的風格存成 XMP 檔，可以傳給朋友匯入他的 LR film">匯出 XMP</button>
@@ -678,7 +686,7 @@
               <button id="crop-lock" class="icon-toggle" type="button" aria-pressed="true" title="鎖定長寬比（A）">鎖</button>
               <button id="crop-orientation" class="icon-toggle" type="button" title="切換直式／橫式（X）">⇄</button>
             </div>
-            <label class="control select-control">
+            <label class="control select-control" data-pro>
               <span>參考線 <kbd>O</kbd></span>
               <select id="crop-overlay-mode">
                 <option value="thirds">三分法</option>
@@ -738,6 +746,14 @@
           </details>
           <details class="tool-group" data-tool="light" open>
             <summary>光線</summary>
+            <div class="auto-tone">
+              <button id="auto-tone" type="button" title="依照片的亮度分布先調一版光線與自然飽和度；不動白平衡與風格">自動修正</button>
+              <label id="auto-tone-strength-row" class="control" hidden>
+                <span>自動修正強度 <output id="auto-tone-strength-value">100%</output></span>
+                <input id="auto-tone-strength" type="range" min="0" max="100" step="5" value="100" title="0% 回到按下前的設定；按兩下回到 100%">
+              </label>
+              <p id="auto-tone-status" class="geometry-status" aria-live="polite"></p>
+            </div>
             <label class="control">
               <span>曝光度 <output id="exposure-value">0.00</output></span>
               <input id="recipe-exposure" class="reset-on-dblclick" type="range" min="-5" max="5" step="0.05" value="0">
@@ -815,7 +831,7 @@
               <input id="recipe-saturation" type="range" min="-100" max="100" step="1" value="0">
             </label>
           </details>
-          <details class="tool-group hsl-tools" data-tool="hsl">
+          <details class="tool-group hsl-tools" data-tool="hsl" data-pro>
             <summary>HSL／顏色</summary>
             <div class="hsl-tabs" role="tablist" aria-label="HSL 調整">
               <button type="button" role="tab" data-hsl-mode="hue" aria-selected="true" class="active">色相</button>
@@ -825,7 +841,7 @@
             <div id="hsl-sliders" class="hsl-sliders"></div>
             <button id="reset-hsl" class="geometry-action" type="button">重設 HSL</button>
           </details>
-          <details class="tool-group grade-tools" data-tool="grade">
+          <details class="tool-group grade-tools" data-tool="grade" data-pro>
             <summary>顏色分級</summary>
             <div class="grade-tabs" role="tablist" aria-label="顏色分級區域">
               <button type="button" role="tab" data-grade-zone="Shadow" aria-selected="true" class="active">陰影</button>
@@ -845,7 +861,7 @@
             <p class="hint">陰影、中間調、亮部分別染色：色相選顏色，飽和度決定強度。雙擊滑桿可歸零。</p>
             <button id="reset-grade" class="geometry-action" type="button">重設顏色分級</button>
           </details>
-          <details class="tool-group" data-tool="detail">
+          <details class="tool-group" data-tool="detail" data-pro>
             <summary>細節</summary>
             <p class="detail-heading">雜訊減少</p>
             <label class="control">
@@ -890,13 +906,27 @@
               <input id="recipe-sharpen" type="checkbox">
             </label>
           </details>
-          <details class="tool-group" data-tool="lens">
+          <details class="tool-group" data-tool="lens" data-pro>
             <summary>鏡頭</summary>
             <label class="toggle-control">
               <span>自動變形、暗角與色差校正（需精確匹配）</span>
               <input id="recipe-lens-correction" type="checkbox">
             </label>
             <p id="lens-profile-status" class="lens-profile-status" aria-live="polite"></p>
+          </details>
+          <details class="tool-group versions-tools" data-tool="versions">
+            <summary>快照與歷程</summary>
+            <p class="detail-heading">快照</p>
+            <div class="snapshot-new">
+              <input id="snapshot-name" type="text" maxlength="40" placeholder="名稱，例如：暖色版" aria-label="快照名稱" autocomplete="off">
+              <button id="snapshot-save" type="button">存快照</button>
+            </div>
+            <ul id="snapshot-list" class="version-list" aria-label="快照"></ul>
+            <p id="snapshot-empty" class="version-empty">還沒有快照。想試別的調法前先存一個，之後可以一鍵回來。</p>
+            <p class="detail-heading">儲存歷程</p>
+            <ul id="history-list" class="version-list" aria-label="儲存歷程"></ul>
+            <p id="versions-status" class="geometry-status" aria-live="polite"></p>
+            <p class="hint">快照存的是畫面上目前的調整，包含還沒儲存的部分。按「載入」只會放進草稿，要按「儲存」才生效；⌘Z 可以退回。</p>
           </details>
           <div class="recipe-bar">
             <div class="preview-modes" aria-label="預覽模式">
@@ -1415,6 +1445,6 @@
       </form>
     </dialog>
 
-    <script type="module" src="/app.js?v=119"></script>
+    <script type="module" src="/app.js?v=120"></script>
   </body>
 </html>

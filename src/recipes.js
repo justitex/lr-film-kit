@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { COLOR_GRADE_FIELDS } from '../public/color-pipeline.js';
 import { CROP_ASPECT_RATIOS } from '../public/geometry-tools.js';
@@ -125,6 +126,28 @@ function recipeTableSql(tableName = 'recipe_revisions') {
       PRIMARY KEY (photo_id, revision)
     );
   `;
+}
+
+// 快照 (D-107)：使用者命名保存的一份完整配方，和儲存版本分開；最多 30 個／張。
+export const SNAPSHOT_LIMIT = 30;
+export const SNAPSHOT_NAME_MAX = 40;
+const SNAPSHOT_TABLE_SQL = `
+  CREATE TABLE IF NOT EXISTS recipe_snapshots (
+    snapshot_id TEXT PRIMARY KEY,
+    photo_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    recipe_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS recipe_snapshots_photo ON recipe_snapshots (photo_id, created_at);
+`;
+
+export function normalizeSnapshotName(input) {
+  // eslint-disable-next-line no-control-regex
+  const name = String(input ?? '').replace(/[\u0000-\u001f\u007f]/gu, ' ').replace(/\s+/gu, ' ').trim();
+  if (!name) throw new TypeError('快照需要名稱');
+  if ([...name].length > SNAPSHOT_NAME_MAX) throw new TypeError(`快照名稱最多 ${SNAPSHOT_NAME_MAX} 個字`);
+  return name;
 }
 
 export class RecipeConflictError extends Error {
@@ -379,6 +402,7 @@ export class RecipeStore {
     this.db = new DatabaseSync(databasePath);
     this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;');
     this.db.exec(recipeTableSql());
+    this.db.exec(SNAPSHOT_TABLE_SQL);
     const columns = new Set(this.db.prepare('PRAGMA table_info(recipe_revisions)').all().map((column) => column.name));
     const migrations = [
       ['brightness', 'REAL NOT NULL DEFAULT 0'],
@@ -505,6 +529,32 @@ export class RecipeStore {
     return { photoId, isEdited, updatedAt: current.updatedAt };
   }
 
+  snapshots(photoId) {
+    return this.db.prepare(`
+      SELECT snapshot_id, name, recipe_json, created_at FROM recipe_snapshots
+      WHERE photo_id = ? ORDER BY created_at DESC, rowid DESC
+    `).all(photoId).map((row) => ({
+      id: row.snapshot_id, name: row.name, createdAt: row.created_at, recipe: JSON.parse(row.recipe_json),
+    }));
+  }
+
+  createSnapshot(photoId, name, input, { now = new Date() } = {}) {
+    const cleanName = normalizeSnapshotName(name);
+    const recipe = normalizeRecipe(input);
+    const count = Number(this.db.prepare('SELECT COUNT(*) AS n FROM recipe_snapshots WHERE photo_id = ?').get(photoId).n);
+    if (count >= SNAPSHOT_LIMIT) throw new RangeError(`每張照片最多 ${SNAPSHOT_LIMIT} 個快照，請先刪掉不需要的`);
+    const snapshot = { id: randomUUID(), name: cleanName, createdAt: now.toISOString(), recipe };
+    this.db.prepare(`
+      INSERT INTO recipe_snapshots (snapshot_id, photo_id, name, recipe_json, created_at) VALUES (?, ?, ?, ?, ?)
+    `).run(snapshot.id, photoId, snapshot.name, JSON.stringify(recipe), snapshot.createdAt);
+    return snapshot;
+  }
+
+  deleteSnapshot(photoId, snapshotId) {
+    return Number(this.db.prepare('DELETE FROM recipe_snapshots WHERE photo_id = ? AND snapshot_id = ?')
+      .run(photoId, String(snapshotId ?? '')).changes) > 0;
+  }
+
   migratePhotoIds(migrations = []) {
     let copied = 0;
     this.db.exec('BEGIN IMMEDIATE');
@@ -525,9 +575,17 @@ export class RecipeStore {
                vibrance, hsl_json, noise_luminance, noise_detail, noise_color, tone_json, is_edited, created_at
         FROM recipe_revisions WHERE photo_id = ?
       `);
+      // 快照跟著照片走；新 id 已有快照時不重複複製。
+      const copySnapshots = this.db.prepare(`
+        INSERT INTO recipe_snapshots (snapshot_id, photo_id, name, recipe_json, created_at)
+        SELECT lower(hex(randomblob(16))), ?, name, recipe_json, created_at
+        FROM recipe_snapshots WHERE photo_id = ?
+          AND NOT EXISTS (SELECT 1 FROM recipe_snapshots existing WHERE existing.photo_id = ?)
+      `);
       for (const { oldId, newId } of migrations) {
         if (!oldId || !newId || oldId === newId) continue;
         copied += Number(copy.run(newId, oldId).changes);
+        copySnapshots.run(newId, oldId, newId);
       }
       this.db.exec('COMMIT');
       return copied;
