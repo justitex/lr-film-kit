@@ -7,6 +7,7 @@ import {
   FULL_CROP, fitCropToRotation, hasCropRect, isFullCrop, recipeCropRect, renderedImageSize,
 } from '../public/geometry-tools.js';
 import { cacheArtifactIsFresh, catalogValidationEpoch } from './cache-freshness.js';
+import { activeLocalMasks } from '../public/local-adjust.js';
 
 const execFileAsync = promisify(execFile);
 const inFlight = new Map();
@@ -319,8 +320,10 @@ export class PrecisePreviewRenderer {
     colorLayer = async () => ({ pp3: '', files: [] }),
     toneP99For = async () => undefined,
     portraitSmoother = null,
+    localMasker = null,
   }) {
     this.colorLayer = colorLayer;
+    this.localMasker = localMasker;
     // Measured before entering lookQueue: it may itself need a look base, which
     // is rendered on that queue (doing it inside would wait on itself).
     this.toneP99For = toneP99For;
@@ -540,6 +543,10 @@ export class PrecisePreviewRenderer {
         await color.finish?.(temporary);
         if (this.portraitSmoother && Number(recipe.skinSmoothing) > 0) {
           await this.portraitSmoother.smoothJpeg(temporary, recipe.skinSmoothing, recipe.skinSmoothingAreas);
+        }
+        // AI 遮罩 (D-108) 在成品上偵測再合成；100% 細節預覽只裁一小塊，不套遮罩。
+        if (this.localMasker && activeLocalMasks(recipe.masks).length) {
+          await this.localMasker.applyJpeg(temporary, recipe.masks);
         }
         await rename(temporary, output);
         return output;

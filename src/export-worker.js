@@ -8,6 +8,7 @@ import { readMetadata } from './media.js';
 import { exifLocalTimestamp } from './capture-time.js';
 import { writeAndVerifyPhotoMetadata } from './photo-export-metadata.js';
 import { DEFAULT_RAWTHERAPEE_EXECUTABLE, profileFileFor, recipeToPp3 } from './precise-preview.js';
+import { activeLocalMasks } from '../public/local-adjust.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -39,10 +40,12 @@ export class RawTherapeeExporter {
     exiftoolPath = '/opt/homebrew/bin/exiftool', runner = execFileAsync,
     colorLayer = async () => ({ pp3: '', files: [] }),
     portraitSmoother = null,
+    localMasker = null,
   }) {
     this.catalog = catalog;
     this.colorLayer = colorLayer;
     this.portraitSmoother = portraitSmoother;
+    this.localMasker = localMasker;
     this.profileRoot = path.join(projectRoot, 'LR-film-handoff', 'local-profiles');
     this.workRoot = path.join(dataRoot, 'export-work');
     this.settingsRoot = path.join(dataRoot, 'rawtherapee-settings');
@@ -105,6 +108,10 @@ export class RawTherapeeExporter {
           temporary, job.recipe.skinSmoothing, job.recipe.skinSmoothingAreas,
         );
       }
+      let local = { applied: false };
+      if (this.localMasker && activeLocalMasks(job.recipe.masks).length) {
+        local = await this.localMasker.applyJpeg(temporary, job.recipe.masks);
+      }
       await writeAndVerifyPhotoMetadata(
         this.exiftoolPath, source, temporary, job.options.stripLocation ? null : item.sourceGps,
         item.capturedAt, this.runner, {
@@ -118,7 +125,7 @@ export class RawTherapeeExporter {
       return store.complete(job.id, {
         outputBytes: outputStat.size,
         sha256: await sha256(output),
-        engine: ['RawTherapee 5.13', graded && 'FFmpeg color grading', portrait.applied && 'FFmpeg portrait', 'ExifTool']
+        engine: ['RawTherapee 5.13', graded && 'FFmpeg color grading', portrait.applied && 'FFmpeg portrait', local.applied && 'Vision local masks', 'ExifTool']
           .filter(Boolean).join(' + '),
         command: [this.executable, ...args],
       });

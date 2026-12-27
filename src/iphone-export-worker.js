@@ -8,6 +8,7 @@ import { resolveInside } from './path-policy.js';
 import { assertOutputOutsideLibraries, sha256File } from './portability-worker.js';
 import { DEFAULT_RAWTHERAPEE_EXECUTABLE, profileFileFor, recipeToPp3 } from './precise-preview.js';
 import { exportResizeLayer } from './export-worker.js';
+import { activeLocalMasks } from '../public/local-adjust.js';
 import { compareSourceIdentity, sourceIdentityFor } from './iphone-export-jobs.js';
 import {
   CAMERA_EXIF_FIELDS, gpsArguments, iphoneMetadataArguments, SRGB_PROFILE,
@@ -23,9 +24,11 @@ export class IphonePhotoExporter {
     exiftoolPath = '/opt/homebrew/bin/exiftool', sipsPath = '/usr/bin/sips', runner = execFileAsync,
     colorLayer = async () => ({ pp3: '', files: [] }),
     portraitSmoother = null,
+    localMasker = null,
     warn = (message) => console.warn(message),
   }) {
     this.catalog = catalog;
+    this.localMasker = localMasker;
     this.warn = warn;
     this.colorLayer = colorLayer;
     this.portraitSmoother = portraitSmoother;
@@ -117,6 +120,9 @@ export class IphonePhotoExporter {
             portrait = await this.portraitSmoother.smoothJpeg(
               temporaryOutput, job.recipe.skinSmoothing, job.recipe.skinSmoothingAreas,
             );
+          }
+          if (this.localMasker && activeLocalMasks(job.recipe.masks).length) {
+            await this.localMasker.applyJpeg(temporaryOutput, job.recipe.masks);
           }
         } finally {
           // The work directory is published as-is, so never leave the DCP in it.

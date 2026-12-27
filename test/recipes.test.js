@@ -30,7 +30,7 @@ test('validates the bounded recipe contract', () => {
       noiseLuminance: 0, noiseDetail: 50, noiseColor: 0,
       toneContrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0,
       whiteBalance: 'asShot', temperature: null, tint: null, vibrance: 0,
-      hslHue: [0, 0, 0, 0, 0, 0, 0, 0], hslSaturation: [0, 0, 0, 0, 0, 0, 0, 0], hslLuminance: [0, 0, 0, 0, 0, 0, 0, 0], ...NEUTRAL_GRADE,
+      hslHue: [0, 0, 0, 0, 0, 0, 0, 0], hslSaturation: [0, 0, 0, 0, 0, 0, 0, 0], hslLuminance: [0, 0, 0, 0, 0, 0, 0, 0], ...NEUTRAL_GRADE, masks: [],
   });
   for (const profile of ['ST', 'PT', 'NT', 'VV', 'VV2', 'FL', 'FL2', 'FL3', 'SH', 'IN', 'BW']) {
     assert.equal(normalizeRecipe({ profile, exposure: 0, contrast: 0, saturation: 0 }).profile, profile);
@@ -52,7 +52,7 @@ test('validates the bounded recipe contract', () => {
       noiseLuminance: 0, noiseDetail: 50, noiseColor: 0,
       toneContrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0,
       whiteBalance: 'asShot', temperature: null, tint: null, vibrance: 0,
-      hslHue: [0, 0, 0, 0, 0, 0, 0, 0], hslSaturation: [0, 0, 0, 0, 0, 0, 0, 0], hslLuminance: [0, 0, 0, 0, 0, 0, 0, 0], ...NEUTRAL_GRADE,
+      hslHue: [0, 0, 0, 0, 0, 0, 0, 0], hslSaturation: [0, 0, 0, 0, 0, 0, 0, 0], hslLuminance: [0, 0, 0, 0, 0, 0, 0, 0], ...NEUTRAL_GRADE, masks: [],
     },
   );
   assert.throws(() => normalizeRecipe({ profile: 'other', exposure: 0, contrast: 0, saturation: 0 }));

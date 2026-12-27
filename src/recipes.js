@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { COLOR_GRADE_FIELDS } from '../public/color-pipeline.js';
 import { CROP_ASPECT_RATIOS } from '../public/geometry-tools.js';
 import { normalizeSkinAreas, SKIN_AREA_BITS } from '../public/portrait-regions.js';
+import { normalizeLocalMasks } from '../public/local-adjust.js';
 
 export const DEFAULT_RECIPE = Object.freeze({
   profile: 'FL3',
@@ -49,6 +50,8 @@ export const DEFAULT_RECIPE = Object.freeze({
   hslLuminance: Object.freeze([0, 0, 0, 0, 0, 0, 0, 0]),
   // Color Grading: gradeShadowHue/Sat/Lum, Midtone, Highlight, Global, gradeBlending, gradeBalance.
   ...Object.fromEntries(Object.entries(COLOR_GRADE_FIELDS).map(([field, spec]) => [field, spec.default])),
+  // AI 局部遮罩 (D-108)：遮罩圖不存，只存種類與調整值；每次輸出時重新偵測。
+  masks: Object.freeze([]),
 });
 
 export const PRIMARY_PROFILE_VALUES = Object.freeze([
@@ -220,6 +223,7 @@ export function normalizeRecipe(input) {
     ...normalizeColor(input),
     ...normalizeNoise(input, denoise),
     ...normalizeTone(input),
+    masks: normalizeLocalMasks(input.masks),
   };
 }
 
@@ -245,10 +249,25 @@ function toneFromJson(text) {
   } catch {
     parsed = null;
   }
-  return Object.fromEntries(TONE_FIELDS.map((field) => {
-    const value = Number(parsed?.[field] ?? 0);
-    return [field, Number.isFinite(value) ? value : 0];
-  }));
+  let masks = [];
+  try {
+    masks = normalizeLocalMasks(parsed?.masks);
+  } catch {
+    masks = [];
+  }
+  return {
+    ...Object.fromEntries(TONE_FIELDS.map((field) => {
+      const value = Number(parsed?.[field] ?? 0);
+      return [field, Number.isFinite(value) ? value : 0];
+    })),
+    masks,
+  };
+}
+
+// Tone panel JSON also carries the AI masks (no schema change, like grade in hsl_json).
+function toneJson(recipe) {
+  const tone = Object.fromEntries(TONE_FIELDS.map((field) => [field, recipe[field]]));
+  return JSON.stringify(recipe.masks?.length ? { ...tone, masks: recipe.masks } : tone);
 }
 
 // First-generation recipes only had denoise = off | auto | high.
@@ -631,7 +650,7 @@ export class RecipeStore {
         recipe.vibrance,
         colorPanelJson(recipe),
         recipe.noiseLuminance, recipe.noiseDetail, recipe.noiseColor,
-        JSON.stringify(Object.fromEntries(TONE_FIELDS.map((field) => [field, recipe[field]]))), isEdited ? 1 : 0, createdAt,
+        toneJson(recipe), isEdited ? 1 : 0, createdAt,
       );
       this.db.exec('COMMIT');
       return this.get(photoId);

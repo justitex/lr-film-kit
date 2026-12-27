@@ -41,6 +41,7 @@ import { SmartCollectionStore } from './smart-collections.js';
 import { isInside, resolveInside } from './path-policy.js';
 import { markerXmp, portabilityManifest, sidecarNameFor } from './portability.js';
 import { PortraitSmoother, PortraitSmoothingError } from './portrait-smoothing.js';
+import { grayPng, LocalMasker, LocalMaskError } from './local-masks.js';
 import { PortabilityJobStore } from './portability-jobs.js';
 import { PortabilityPackageBuilder } from './portability-worker.js';
 import {
@@ -272,8 +273,9 @@ function libraryFilters(url) {
   };
 }
 const portraitSmoother = new PortraitSmoother(config);
+const localMasker = new LocalMasker(config);
 const precisePreviews = new PrecisePreviewRenderer({
-  ...config, colorLayer, portraitSmoother,
+  ...config, colorLayer, portraitSmoother, localMasker,
   toneP99For: (_catalog, item, metadata, recipe) => toneP99For(item.id, recipe, metadata),
 });
 // Gallery thumbnails with the edit applied (crop, rotation, colour), made in
@@ -294,10 +296,10 @@ const editedThumbs = new EditedThumbs({
 });
 const exportJobs = new ExportJobStore(path.join(config.dataRoot, 'jobs.sqlite'));
 exportJobs.migratePhotoIds(mediaIdMigrations);
-const exporter = new RawTherapeeExporter({ ...config, catalog, colorLayer, portraitSmoother });
+const exporter = new RawTherapeeExporter({ ...config, catalog, colorLayer, portraitSmoother, localMasker });
 const exportWorker = new ExportWorker(exportJobs, (job, store) => exporter.process(job, store));
 const iphoneExportJobs = new IphoneExportJobStore(path.join(config.dataRoot, 'iphone-export-jobs.sqlite'));
-const iphoneExporter = new IphonePhotoExporter({ ...config, catalog, colorLayer, portraitSmoother });
+const iphoneExporter = new IphonePhotoExporter({ ...config, catalog, colorLayer, portraitSmoother, localMasker });
 const shares = new ShareStore(path.join(config.dataRoot, 'shares.sqlite'));
 const shareImages = new ShareImageCache(path.join(config.cacheRoot, 'share-cache'));
 const iphoneExportWorker = new ExportWorker(
@@ -2508,6 +2510,38 @@ async function handle(request, response) {
     }
   }
 
+  // AI 局部遮罩 (D-108)：即時預覽用的遮罩。在即時預覽的 RAW 底圖上偵測並快取：
+  // 相機內嵌預覽已做過鏡頭校正，框幅和 RAW 底圖差幾個像素，不能拿來對位。
+  const localMaskMatch = url.pathname.match(/^\/api\/photos\/([A-Za-z0-9_-]+)\/local-mask\/(person|subject)$/u);
+  if (localMaskMatch) {
+    if (request.method !== 'GET') return json(response, 405, { error: 'Method not allowed' });
+    const item = catalog.get(localMaskMatch[1]);
+    if (!item || item.mediaType === 'video') return json(response, 404, { error: 'Photo not found' });
+    if (!item.raw) return json(response, 400, { error: 'AI 遮罩只支援 RAW 照片' });
+    try {
+      const { metadata } = await inspectItem(item);
+      if (!supportsCameraProfile(metadata.Model)) {
+        return json(response, 400, { error: `尚未支援 ${metadata.Model || '未知相機'} 的即時預覽，無法使用 AI 遮罩` });
+      }
+      const base = await precisePreviews.renderLookBase(catalog, item, metadata);
+      const detected = await localMasker.previewMask(base, localMaskMatch[2]);
+      const png = grayPng(detected.mask, detected.width, detected.height);
+      response.writeHead(200, {
+        ...securityHeaders,
+        'Content-Type': 'image/png',
+        'Content-Length': png.length,
+        'Cache-Control': 'private, no-cache',
+        'X-Mask-Found': detected.found ? '1' : '0',
+        'X-Mask-Coverage': String(Math.round(detected.coverage * 1000) / 1000),
+      });
+      return response.end(png);
+    } catch (error) {
+      if (error instanceof LocalMaskError) return json(response, 503, { error: error.message });
+      if (error instanceof PrecisePreviewError) return json(response, 400, { error: error.message });
+      throw error;
+    }
+  }
+
   const lookBaseMatch = url.pathname.match(/^\/api\/photos\/([A-Za-z0-9_-]+)\/look-base$/u);
   if (request.method === 'GET' && lookBaseMatch) {
     const item = catalog.get(lookBaseMatch[1]);
@@ -2570,6 +2604,7 @@ async function handle(request, response) {
         if (error instanceof PrecisePreviewError || error instanceof CameraLookError || error instanceof TypeError) {
           return json(response, 400, { error: error.message });
         }
+        if (error instanceof LocalMaskError) return json(response, 503, { error: error.message });
         throw error;
       }
     }

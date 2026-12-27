@@ -14,6 +14,7 @@ const GROUPS = [
   ['detail', '細節（降噪、銳化）', ['denoise', 'noiseLuminance', 'noiseDetail', 'noiseColor', 'sharpen']],
   ['lens', '鏡頭校正', ['lensCorrection', 'lensDistortion', 'lensVignette', 'lensChromaticAberration']],
   ['skin', '人物磨皮', ['skinSmoothing', 'skinSmoothingAreas']],
+  ['masks', 'AI 遮罩（貼上後依新照片重新偵測）', ['masks']],
 ];
 
 export const PASTE_GROUPS = Object.freeze([

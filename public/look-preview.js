@@ -41,6 +41,16 @@ uniform vec2 baseTexel;
 uniform float portraitRadiusScale;
 uniform int portraitHasPersonMask;
 uniform int portraitShowMask;
+// AI 局部遮罩 (D-108)：最多 3 層，權重已在 JS 羽化／反轉；公式與 local-adjust.js 相同。
+uniform sampler2D localMask0;
+uniform sampler2D localMask1;
+uniform sampler2D localMask2;
+uniform int localCount;
+uniform vec4 localA[3];
+uniform vec4 localB[3];
+uniform int localOverlay;
+uniform float clarityRadius;
+uniform int clarityNeeded;
 in vec2 uv;
 out vec4 color;
 vec3 decodeSrgb(vec3 value) {
@@ -116,6 +126,58 @@ vec3 portraitSmooth(vec2 coordinate, vec3 center) {
   }
   return total / totalWeight;
 }
+float lumaOf(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+float blurredLuma(vec2 coordinate) {
+  vec2 stepSize = baseTexel * clarityRadius;
+  float total = 0.0;
+  for (int ring = 1; ring <= 2; ring += 1) {
+    float scale = float(ring) * 0.5;
+    for (int k = 0; k < 8; k += 1) {
+      float angle = float(k) * 0.785398 + float(ring) * 0.3927;
+      total += lumaOf(editedAt(coordinate + vec2(cos(angle), sin(angle)) * stepSize * scale));
+    }
+  }
+  return total / 16.0;
+}
+vec3 localAdjust(vec3 c, vec4 a, vec4 b, float blurLuma) {
+  vec3 lin = decodeSrgb(c) * exp2(a.x);
+  float warm = b.x / 100.0 * 0.22;
+  float magenta = b.y / 100.0 * 0.18;
+  lin *= vec3(1.0 + warm, 1.0 - magenta, 1.0 - warm);
+  vec3 s = encodeSrgb(lin);
+  float y0 = lumaOf(s);
+  float y = y0;
+  float sh = a.w / 100.0;
+  float hi = a.z / 100.0;
+  float shadowWeight = 1.0 - smoothstep(0.0, 0.55, y);
+  float highlightWeight = smoothstep(0.45, 1.0, y);
+  y += sh * 0.4 * shadowWeight * (sh > 0.0 ? 1.0 - y : y);
+  y += hi * 0.4 * highlightWeight * (hi > 0.0 ? 1.0 - y : y);
+  y = 0.5 + (y - 0.5) * (1.0 + a.y / 100.0 * 0.6);
+  y += (b.w / 100.0) * 0.8 * (y0 - blurLuma) * 4.0 * y0 * (1.0 - y0);
+  y = clamp(y, 0.0, 1.0);
+  s = y0 > 0.0001 ? s * (y / y0) : vec3(y);
+  float yc = lumaOf(s);
+  s = vec3(yc) + (s - vec3(yc)) * (1.0 + b.z / 100.0);
+  return clamp(s, 0.0, 1.0);
+}
+vec3 applyLocalMasks(vec3 rgb, vec2 coordinate) {
+  if (localCount == 0) return rgb;
+  float blurLuma = clarityNeeded == 1 ? blurredLuma(coordinate) : lumaOf(rgb);
+  float overlayWeight = 1.0;
+  float w0 = localCount > 0 ? texture(localMask0, coordinate).r : 0.0;
+  float w1 = localCount > 1 ? texture(localMask1, coordinate).r : 0.0;
+  float w2 = localCount > 2 ? texture(localMask2, coordinate).r : 0.0;
+  if (w0 > 0.002) rgb = mix(rgb, localAdjust(rgb, localA[0], localB[0], blurLuma), w0);
+  if (w1 > 0.002) rgb = mix(rgb, localAdjust(rgb, localA[1], localB[1], blurLuma), w1);
+  if (w2 > 0.002) rgb = mix(rgb, localAdjust(rgb, localA[2], localB[2], blurLuma), w2);
+  if (localOverlay == 0) overlayWeight = w0;
+  else if (localOverlay == 1) overlayWeight = w1;
+  else if (localOverlay == 2) overlayWeight = w2;
+  // Preview-only tint on what the selected mask leaves out; never reaches exports.
+  if (localOverlay >= 0) rgb = mix(rgb, vec3(0.92, 0.12, 0.12), (1.0 - overlayWeight) * 0.45);
+  return rgb;
+}
 void main() {
   vec3 scene = decodeSrgb(texture(base, uv).rgb);
   bool before = dot(splitLine.xy, uv) + splitLine.z < 0.0;
@@ -130,6 +192,7 @@ void main() {
     // Preview-only tint showing where smoothing acts; never reaches exports.
     if (portraitShowMask == 1) rgb = mix(rgb, vec3(1.0, 0.15, 0.55), clamp(coverage, 0.0, 1.0) * 0.6);
   }
+  if (!before) rgb = applyLocalMasks(rgb, uv);
   if (clipping == 1) {
     if (max(rgb.r, max(rgb.g, rgb.b)) >= 0.996) rgb = vec3(1.0, 0.15, 0.1);
     else if (max(rgb.r, max(rgb.g, rgb.b)) <= 0.004) rgb = vec3(0.1, 0.35, 1.0);
@@ -176,6 +239,9 @@ export class LookPreview {
     gl.uniform1i(gl.getUniformLocation(program, 'lut'), 1);
     gl.uniform1i(gl.getUniformLocation(program, 'beforeLut'), 2);
     gl.uniform1i(gl.getUniformLocation(program, 'portraitPersonMask'), 3);
+    gl.uniform1i(gl.getUniformLocation(program, 'localMask0'), 4);
+    gl.uniform1i(gl.getUniformLocation(program, 'localMask1'), 5);
+    gl.uniform1i(gl.getUniformLocation(program, 'localMask2'), 6);
     this.uniforms = {
       gain: gl.getUniformLocation(program, 'gain'),
       lutSize: gl.getUniformLocation(program, 'lutSize'),
@@ -196,6 +262,12 @@ export class LookPreview {
       portraitRadiusScale: gl.getUniformLocation(program, 'portraitRadiusScale'),
       portraitHasPersonMask: gl.getUniformLocation(program, 'portraitHasPersonMask'),
       portraitShowMask: gl.getUniformLocation(program, 'portraitShowMask'),
+      localCount: gl.getUniformLocation(program, 'localCount'),
+      localA: gl.getUniformLocation(program, 'localA[0]'),
+      localB: gl.getUniformLocation(program, 'localB[0]'),
+      localOverlay: gl.getUniformLocation(program, 'localOverlay'),
+      clarityRadius: gl.getUniformLocation(program, 'clarityRadius'),
+      clarityNeeded: gl.getUniformLocation(program, 'clarityNeeded'),
     };
     this.beforeLutTexture = gl.createTexture();
     this.hasBeforeLut = false;
@@ -218,6 +290,21 @@ export class LookPreview {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.uniform1i(this.uniforms.portraitHasPersonMask, 0);
+    this.localTextures = [0, 1, 2].map((index) => {
+      const texture = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE4 + index);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]));
+      for (const parameter of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, parameter, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      return texture;
+    });
+    this.localLayerTextures = [null, null, null];
+    gl.uniform1i(this.uniforms.localCount, 0);
+    gl.uniform1i(this.uniforms.localOverlay, -1);
+    gl.uniform1i(this.uniforms.clarityNeeded, 0);
     this.hasBase = false;
     this.hasLut = false;
     this.exposure = 0;
@@ -238,6 +325,7 @@ export class LookPreview {
     gl.viewport(0, 0, bitmap.width, bitmap.height);
     gl.uniform2f(this.uniforms.baseTexel, 1 / bitmap.width, 1 / bitmap.height);
     gl.uniform1f(this.uniforms.portraitRadiusScale, portraitRadiusScale(bitmap.width, bitmap.height));
+    gl.uniform1f(this.uniforms.clarityRadius, Math.max(2, Math.round(Math.min(bitmap.width, bitmap.height) * 0.012)));
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.baseTexture);
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
@@ -348,11 +436,43 @@ export class LookPreview {
     this.draw();
   }
 
+  /**
+   * AI 局部遮罩 (D-108). layers: [{ key, weights: Uint8Array, width, height, adjust }]
+   * (up to 3, weights already feathered/inverted); overlay: index of the layer
+   * whose selection is tinted, or -1.
+   */
+  setLocalMasks(layers = [], overlay = -1) {
+    const { gl } = this;
+    const used = layers.slice(0, 3);
+    const a = new Float32Array(12);
+    const b = new Float32Array(12);
+    used.forEach((layer, index) => {
+      if (this.localLayerTextures[index] !== layer.key) {
+        gl.activeTexture(gl.TEXTURE4 + index);
+        gl.bindTexture(gl.TEXTURE_2D, this.localTextures[index]);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, layer.width, layer.height, 0, gl.RED, gl.UNSIGNED_BYTE, layer.weights);
+        this.localLayerTextures[index] = layer.key;
+      }
+      const adjust = layer.adjust;
+      a.set([adjust.exposure, adjust.contrast, adjust.highlights, adjust.shadows], index * 4);
+      b.set([adjust.temperature, adjust.tint, adjust.saturation, adjust.clarity], index * 4);
+    });
+    gl.uniform1i(this.uniforms.localCount, used.length);
+    gl.uniform4fv(this.uniforms.localA, a);
+    gl.uniform4fv(this.uniforms.localB, b);
+    gl.uniform1i(this.uniforms.localOverlay, overlay < used.length ? overlay : -1);
+    gl.uniform1i(this.uniforms.clarityNeeded, used.some((layer) => Number(layer.adjust.clarity) !== 0) ? 1 : 0);
+    this.draw();
+  }
+
   clear() {
     this.hasBase = false;
     this.hasLut = false;
     this.hasBeforeLut = false;
     this.gl.uniform1i(this.uniforms.portraitHasPersonMask, 0);
+    this.gl.uniform1i(this.uniforms.localCount, 0);
+    this.gl.uniform1i(this.uniforms.localOverlay, -1);
   }
 
   draw() {

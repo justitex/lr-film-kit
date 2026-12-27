@@ -9,7 +9,7 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-    <link rel="stylesheet" href="/styles.css?v=95">
+    <link rel="stylesheet" href="/styles.css?v=96">
   </head>
   <body>
     <header class="topbar">
@@ -629,6 +629,7 @@
             <button type="button" data-mobile-tool="wb">白平衡</button>
             <button type="button" data-mobile-tool="light">光線</button>
             <button type="button" data-mobile-tool="color">色彩</button>
+            <button type="button" data-mobile-tool="masks">遮罩</button>
             <button type="button" data-mobile-tool="hsl" data-pro>HSL</button>
             <button type="button" data-mobile-tool="grade" data-pro>分級</button>
             <button type="button" data-mobile-tool="detail" data-pro>細節</button>
@@ -830,6 +831,32 @@
               <span>飽和度 <output id="saturation-value">0</output></span>
               <input id="recipe-saturation" type="range" min="-100" max="100" step="1" value="0">
             </label>
+          </details>
+          <details class="tool-group mask-tools" data-tool="masks">
+            <summary>AI 遮罩</summary>
+            <p class="mask-intro">選出人物或主體，只調整那一塊。偵測在這台 Mac 上進行，不上傳。</p>
+            <div class="mask-add">
+              <button type="button" class="geometry-action" data-mask-add="person">＋ 人物</button>
+              <button type="button" class="geometry-action" data-mask-add="subject">＋ 主體</button>
+            </div>
+            <ul id="mask-list" class="mask-list" aria-label="遮罩"></ul>
+            <div id="mask-editor" class="mask-editor" hidden>
+              <label class="toggle-control">
+                <span>反轉（改調整選取範圍以外）</span>
+                <input id="mask-invert" type="checkbox">
+              </label>
+              <label class="toggle-control">
+                <span>顯示選取範圍（只在預覽疊紅色）</span>
+                <input id="mask-overlay" type="checkbox" checked>
+              </label>
+              <label class="control">
+                <span>羽化 <output id="mask-feather-value">20</output></span>
+                <input id="mask-feather" type="range" min="0" max="100" step="1" value="20">
+              </label>
+              <div id="mask-sliders"></div>
+            </div>
+            <p id="mask-status" class="geometry-status" aria-live="polite"></p>
+            <p class="geometry-status hint">「人物」只選人；「主體」連前景的道具一起選。遮罩不存成圖片，每次輸出都會在成品上重新偵測，所以裁切、旋轉後也會對準。</p>
           </details>
           <details class="tool-group hsl-tools" data-tool="hsl" data-pro>
             <summary>HSL／顏色</summary>
@@ -1445,6 +1472,6 @@
       </form>
     </dialog>
 
-    <script type="module" src="/app.js?v=120"></script>
+    <script type="module" src="/app.js?v=121"></script>
   </body>
 </html>
