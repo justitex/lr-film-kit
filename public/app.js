@@ -10410,6 +10410,8 @@ function showPrefTab(name) {
     panel.hidden = panel.dataset.prefPanel !== name;
     if (!panel.hidden) panel.scrollTop = 0;
   }
+  // 每次切到 LRC 分頁都重新讀狀態，掃描是否過期才會是最新的。
+  if (name === 'lrc') loadLrc();
 }
 
 function prefList(target, rows) {
@@ -10605,10 +10607,11 @@ function renderLrc(data) {
     statusText(lrcEls.status, '');
   }
   const scan = data.state === 'ready' ? data.scan : null;
-  lrcScanId = scan?.scanId ?? null;
+  const pending = Boolean(scan && scan.changes > 0 && !scan.expired);
+  lrcScanId = pending ? scan.scanId : null;
   lrcEls.summary.hidden = !scan;
-  lrcEls.confirmRow.hidden = !scan || scan.changes === 0;
-  lrcEls.apply.hidden = !scan || scan.changes === 0;
+  lrcEls.confirmRow.hidden = !pending;
+  lrcEls.apply.hidden = !pending;
   if (scan) {
     const sum = scan.summary;
     const unknown = Object.entries(sum.unknownLabels ?? {}).map(([label, count]) => `${label}（${count}）`).join('、');
@@ -10622,9 +10625,12 @@ function renderLrc(data) {
       ...(unknown ? [['認不得的色標名稱', unknown, 'warn']] : []),
       ...(sum.unreadableFolders || sum.unreadableFiles ? [['讀不到', `${sum.unreadableFolders} 個資料夾、${sum.unreadableFiles} 個檔案（例如 NAS 離線）`, 'warn']] : []),
     ]);
-    statusText(lrcEls.status, scan.changes ? `掃描完成（${new Date(scan.scannedAt).toLocaleTimeString()}）。確認下面的數字後再套用。` : '掃描完成：沒有需要補上的星等或色標。');
+    const at = new Date(scan.scannedAt).toLocaleString();
+    if (!scan.changes) statusText(lrcEls.status, '掃描完成：沒有需要補上的星等或色標。');
+    else if (scan.expired) statusText(lrcEls.status, `這次掃描（${at}）超過 1 小時，還沒套用，為了不寫入過時的資料已失效。請按「掃描 XMP」重新掃描，再套用。`, { warn: true });
+    else statusText(lrcEls.status, `掃描完成（${at}），還沒寫入：確認下面的數字，勾選「我了解」後按「套用到 LR film」。掃描結果 1 小時內有效。`);
   }
-  lrcEls.apply.disabled = !scan || !lrcEls.understand.checked || !data.enabled;
+  lrcEls.apply.disabled = !pending || !lrcEls.understand.checked || !data.enabled;
   const last = data.lastImport;
   lrcImportId = last && !last.undoneAt ? last.importId : null;
   lrcEls.last.hidden = !last;
@@ -10681,8 +10687,9 @@ lrcEls.apply?.addEventListener('click', async () => {
     statusText(lrcEls.status, `已套用 ${result.applied.toLocaleString()} 項${result.skipped ? `；${result.skipped} 項在掃描後已被改過，保留不動` : ''}。`);
     loadPage({ reset: true });
   } catch (error) {
-    statusText(lrcEls.status, `無法套用：${error.message}`, { warn: true });
+    // 先重畫再顯示錯誤，免得錯誤訊息被「掃描完成」蓋掉。
     await loadLrc();
+    statusText(lrcEls.status, `無法套用：${error.message}`, { warn: true });
   }
 });
 lrcEls.undo?.addEventListener('click', async () => {
@@ -10694,8 +10701,8 @@ lrcEls.undo?.addEventListener('click', async () => {
     statusText(lrcEls.status, `已復原 ${result.reverted.toLocaleString()} 項${result.kept ? `；${result.kept} 項之後又在 LR film 改過，保留不動` : ''}。`);
     loadPage({ reset: true });
   } catch (error) {
-    statusText(lrcEls.status, `無法復原：${error.message}`, { warn: true });
     await loadLrc();
+    statusText(lrcEls.status, `無法復原：${error.message}`, { warn: true });
   }
 });
 prefEls.open?.addEventListener('click', loadLrc);

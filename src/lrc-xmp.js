@@ -24,7 +24,7 @@ const JPEG_EXTENSIONS = new Set(['.jpg', '.jpeg']);
 const XMP_NAMESPACE = Buffer.from('http://ns.adobe.com/xap/1.0/\0', 'latin1');
 const MAX_SIDECAR_BYTES = 4 * 1024 * 1024;
 const MAX_JPEG_HEADER_BYTES = 2 * 1024 * 1024;
-const MAX_SCAN_AGE_MS = 60 * 60 * 1000;
+export const MAX_SCAN_AGE_MS = 60 * 60 * 1000;
 
 function xmlUnescape(text) {
   return text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"')

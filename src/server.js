@@ -65,7 +65,7 @@ import { StyleNotFoundError, StyleStore, styleFromXmp, styleToXmp } from './styl
 import { brandedStatic } from './branding.js';
 import { assertWritableFoldersOutsideLibraries } from './library-guard.js';
 import { PreferencesStore } from './preferences.js';
-import { scanLrcXmp, applyLrcImport, undoLrcImport, latestImport } from './lrc-xmp.js';
+import { scanLrcXmp, applyLrcImport, undoLrcImport, latestImport, MAX_SCAN_AGE_MS } from './lrc-xmp.js';
 import { buildTrashList } from './trash-list.js';
 import { applyStyleToRecipe, normalizeStyleAmount } from '../public/style-merge.js';
 import { parseByteRange, pruneVideoCache, VideoProxyManager } from './video-proxy.js';
@@ -1964,7 +1964,11 @@ async function handle(request, response) {
       state: lrcXmp.state,
       progress: lrcXmp.progress,
       error: lrcXmp.error,
-      scan: lrcXmp.scan ? { scanId: lrcXmp.scan.scanId, scannedAt: lrcXmp.scan.scannedAt, summary: lrcXmp.scan.summary, changes: lrcXmp.scan.changes.length } : null,
+      scan: lrcXmp.scan ? {
+        scanId: lrcXmp.scan.scanId, scannedAt: lrcXmp.scan.scannedAt, summary: lrcXmp.scan.summary, changes: lrcXmp.scan.changes.length,
+        // 套用只接受 1 小時內的掃描；先告訴畫面，免得按了套用才失敗。
+        expired: Date.now() - Date.parse(lrcXmp.scan.scannedAt) > MAX_SCAN_AGE_MS,
+      } : null,
       lastImport: await latestImport(config.dataRoot),
     });
     if (request.method === 'GET' && url.pathname === '/api/lrc-xmp') return json(response, 200, await status());
