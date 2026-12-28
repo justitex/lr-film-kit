@@ -5,6 +5,8 @@
 // 那一個人／物件 (D-110)。none 只輸出 RGB。只讀輸入影像，不改原檔。
 // 臉部五官 (D-111)：種類寫成 face:skin,brows,eyes,sclera,iris,lips,teeth（任選），
 // 依 Vision 臉部特徵點畫出各部位；有點時只選那張臉。
+// 天空 (D-113)：種類 sky 寫出前景（人物＋主體）遮罩，stdout 多一個 labels（場景分類信心值）；
+// 天空本身由 src/sky-mask.js 依規則找出。
 import CoreImage
 import Foundation
 import ImageIO
@@ -17,7 +19,7 @@ func fail(_ message: String) -> Never {
 
 let args = CommandLine.arguments
 guard args.count == 6 || args.count == 8, let maxEdge = Int(args[3]), maxEdge >= 64 else {
-  fail("usage: vision-subject-mask <image> <person|subject|none> <maxEdge> <out.rgb> <out.gray> [x y]")
+  fail("usage: vision-subject-mask <image> <person|subject|sky|face:parts|none> <maxEdge> <out.rgb> <out.gray> [x y]")
 }
 let kind = args[2]
 let facePartNames: Set<String> = ["skin", "brows", "eyes", "sclera", "iris", "lips", "teeth"]
@@ -26,8 +28,8 @@ if kind.hasPrefix("face:") {
   faceParts = Set(kind.dropFirst(5).split(separator: ",").map(String.init))
   guard !faceParts.isEmpty, faceParts.isSubset(of: facePartNames) else { fail("unknown face part") }
 }
-guard kind == "person" || kind == "subject" || kind == "none" || !faceParts.isEmpty else {
-  fail("kind must be person, subject, face:<parts> or none")
+guard kind == "person" || kind == "subject" || kind == "sky" || kind == "none" || !faceParts.isEmpty else {
+  fail("kind must be person, subject, sky, face:<parts> or none")
 }
 var pick: CGPoint? = nil
 if args.count == 8 {
@@ -294,6 +296,14 @@ func drawFaceSkin(_ shapes: [FaceShape]) -> CGImage {
 let handler = VNImageRequestHandler(cgImage: image, orientation: .up, options: [:])
 var mask: CIImage? = nil
 var instances = 0
+// sky (D-113): the mask written is the foreground (people and subjects, never
+// sky); the sky itself is found by rules in src/sky-mask.js. Scene labels say
+// whether this is an outdoor photo at all.
+let skySceneLabels: Set<String> = [
+  "outdoor", "foliage", "tree", "sky", "blue_sky", "cloudy", "sunset_sunrise", "rainbow",
+  "window", "curtain", "interior_room", "bedroom", "housewares", "interior_shop", "kitchen", "bathroom",
+]
+var sceneLabels: [String: Double] = [:]
 func scaledToImage(_ ci: CIImage) -> CIImage {
   ci.transformed(by: CGAffineTransform(scaleX: CGFloat(width) / ci.extent.width, y: CGFloat(height) / ci.extent.height))
 }
@@ -371,6 +381,23 @@ do {
       mask = combined!.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: soft])
         .cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
     }
+  } else if kind == "sky" {
+    let people = VNGeneratePersonSegmentationRequest()
+    people.qualityLevel = .balanced
+    people.outputPixelFormat = kCVPixelFormatType_OneComponent8
+    let things = VNGenerateForegroundInstanceMaskRequest()
+    let scene = VNClassifyImageRequest()
+    try handler.perform([people, things, scene])
+    for observation in scene.results ?? [] where skySceneLabels.contains(observation.identifier) && observation.confidence > 0.01 {
+      sceneLabels[observation.identifier] = Double(observation.confidence)
+    }
+    var foreground: CIImage? = people.results?.first.map { scaledToImage(CIImage(cvPixelBuffer: $0.pixelBuffer)) }
+    if let observation = things.results?.first, !observation.allInstances.isEmpty {
+      let buffer = try observation.generateScaledMaskForImage(forInstances: observation.allInstances, from: handler)
+      let subject = scaledToImage(CIImage(cvPixelBuffer: buffer))
+      foreground = foreground.map { subject.applyingFilter("CIMaximumCompositing", parameters: [kCIInputBackgroundImageKey: $0]) } ?? subject
+    }
+    mask = foreground
   } else if kind == "subject" {
     let request = VNGenerateForegroundInstanceMaskRequest()
     try handler.perform([request])
@@ -400,4 +427,5 @@ if let mask {
 } else {
   do { try Data(count: width * height).write(to: URL(fileURLWithPath: args[5])) } catch { fail("cannot write mask") }
 }
-print("{\"width\":\(width),\"height\":\(height),\"found\":\(found),\"instances\":\(instances)}")
+let labelsJson = sceneLabels.isEmpty ? "" : ",\"labels\":" + String(data: try! JSONSerialization.data(withJSONObject: sceneLabels), encoding: .utf8)!
+print("{\"width\":\(width),\"height\":\(height),\"found\":\(found),\"instances\":\(instances)\(labelsJson)}")

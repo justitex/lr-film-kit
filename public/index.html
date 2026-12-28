@@ -9,7 +9,7 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/icons/favicon-64.png" sizes="64x64">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-    <link rel="stylesheet" href="/styles.css?v=100">
+    <link rel="stylesheet" href="/styles.css?v=101">
   </head>
   <body>
     <header class="topbar">
@@ -834,11 +834,12 @@
           </details>
           <details class="tool-group mask-tools" data-tool="masks">
             <summary>AI 遮罩</summary>
-            <p class="mask-intro">選出人物、主體或用筆刷塗出範圍，只調整那一塊。偵測在這台 Mac 上進行，不上傳。</p>
+            <p class="mask-intro">選出人物、主體、天空或用筆刷塗出範圍，只調整那一塊。偵測在這台 Mac 上進行，不上傳。</p>
             <div class="mask-add">
               <button type="button" class="geometry-action" data-mask-add="person">＋ 人物</button>
               <button type="button" class="geometry-action" data-mask-add="subject">＋ 主體</button>
               <button type="button" class="geometry-action" data-mask-add="face">＋ 臉部</button>
+              <button type="button" class="geometry-action" data-mask-add="sky">＋ 天空</button>
               <button type="button" class="geometry-action" data-mask-add="linear">＋ 線性漸層</button>
               <button type="button" class="geometry-action" data-mask-add="radial">＋ 放射漸層</button>
               <button type="button" class="geometry-action" data-mask-add="brush">＋ 筆刷</button>
@@ -856,6 +857,7 @@
                 <button type="button" data-part-add="person">人物</button>
                 <button type="button" data-part-add="subject">主體</button>
                 <button type="button" data-part-add="face">臉部</button>
+                <button type="button" data-part-add="sky">天空</button>
                 <button type="button" data-part-add="linear">線性</button>
                 <button type="button" data-part-add="radial">放射</button>
                 <button type="button" data-part-add="brush">筆刷</button>
@@ -888,7 +890,7 @@
               <div id="mask-sliders"></div>
             </div>
             <p id="mask-status" class="geometry-status" aria-live="polite"></p>
-            <p class="geometry-status hint">「人物」只選人，「主體」連前景道具一起選；「臉部」可選皮膚、眉毛、眼睛、眼白、虹膜、嘴唇、牙齒。按「點選」再點照片，可只選其中一人、一張臉或一個物件。「筆刷」直接塗出範圍（按住 Option 暫時改擦，[ ] 調大小）。範圍可以加入、減去或取交集，例如「主體」減「人物」＝只剩道具。遮罩不存成圖片，每次輸出都會在成品上重新偵測。</p>
+            <p class="geometry-status hint">「人物」只選人，「主體」連前景道具一起選；「臉部」可選皮膚、眉毛、眼睛、眼白、虹膜、嘴唇、牙齒。按「點選」再點照片，可只選其中一人、一張臉或一個物件。「天空」自動找出天空（找不到時按「點選」點天空）；「筆刷」直接塗出範圍（按住 Option 暫時改擦，[ ] 調大小）。範圍可以加入、減去或取交集，例如「主體」減「人物」＝只剩道具。遮罩不存成圖片，每次輸出都會在成品上重新偵測。</p>
           </details>
           <details class="tool-group hsl-tools" data-tool="hsl" data-pro>
             <summary>HSL／顏色</summary>
@@ -1504,6 +1506,6 @@
       </form>
     </dialog>
 
-    <script type="module" src="/app.js?v=125"></script>
+    <script type="module" src="/app.js?v=126"></script>
   </body>
 </html>

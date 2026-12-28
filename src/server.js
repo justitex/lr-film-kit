@@ -2514,7 +2514,7 @@ async function handle(request, response) {
 
   // AI 局部遮罩 (D-108)：即時預覽用的遮罩。在即時預覽的 RAW 底圖上偵測並快取：
   // 相機內嵌預覽已做過鏡頭校正，框幅和 RAW 底圖差幾個像素，不能拿來對位。
-  const localMaskMatch = url.pathname.match(/^\/api\/photos\/([A-Za-z0-9_-]+)\/local-mask\/(person|subject|face)$/u);
+  const localMaskMatch = url.pathname.match(/^\/api\/photos\/([A-Za-z0-9_-]+)\/local-mask\/(person|subject|face|sky)$/u);
   if (localMaskMatch) {
     if (request.method !== 'GET') return json(response, 405, { error: 'Method not allowed' });
     const item = catalog.get(localMaskMatch[1]);

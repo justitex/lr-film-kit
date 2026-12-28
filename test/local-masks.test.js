@@ -17,7 +17,7 @@ test('normalizes AI masks and rejects bad ones', () => {
     id: 'a1', components: [{ kind: 'person', mode: 'add', pick: null }], enabled: true, invert: false, feather: 20, ...ZERO,
   });
   assert.deepEqual(normalizeLocalMasks(undefined), []);
-  assert.throws(() => normalizeLocalMasks([{ id: 'a1', kind: 'sky' }]));
+  assert.throws(() => normalizeLocalMasks([{ id: 'a1', kind: 'cloud' }]));
   assert.throws(() => normalizeLocalMasks([{ id: 'A!', kind: 'person' }]));
   assert.throws(() => normalizeLocalMasks([{ id: 'a1', kind: 'person', exposure: 4 }]));
   assert.throws(() => normalizeLocalMasks([{ id: 'a1', kind: 'person' }, { id: 'a1', kind: 'subject' }]));
@@ -123,7 +123,7 @@ test('first-phase masks migrate to one part; parts are validated', () => {
   assert.deepEqual(mixed.components.map((part) => part.mode), ['add', 'subtract', 'intersect']);
   assert.equal(maskPartsLabel(mixed), '主體 − 人物（點選） ∩ 線性漸層');
   assert.throws(() => normalizeLocalMask({ id: 'c', components: [] }));
-  assert.throws(() => normalizeLocalMask({ id: 'c', components: [{ kind: 'sky' }] }));
+  assert.throws(() => normalizeLocalMask({ id: 'c', components: [{ kind: 'cloud' }] }));
   assert.throws(() => normalizeLocalMask({ id: 'c', components: [{ kind: 'person', pick: { x: 1.5, y: 0 } }] }));
   assert.throws(() => normalizeLocalMask({ id: 'c', components: [{ kind: 'linear', x1: 0.5, y1: 0.5, x2: 0.5, y2: 0.5 }] }));
   assert.throws(() => normalizeLocalMask({ id: 'c', components: [{ kind: 'person' }, { kind: 'subject', mode: 'xor' }] }));
@@ -216,8 +216,8 @@ test('face parts are validated, ordered and named for the detector', () => {
   assert.throws(() => normalizeLocalMask({ id: 'f3', components: [{ kind: 'face', parts: ['nose'] }] }));
   // Missing parts (hand-written recipes) mean skin.
   assert.deepEqual(normalizeLocalMask({ id: 'f4', components: [{ kind: 'face' }] }).components[0].parts, ['skin']);
-  for (const kind of ['person', 'subject', 'face:skin', 'face:teeth,eyes']) assert.ok(validDetectorKind(kind), kind);
-  for (const kind of ['face', 'face:', 'face:nose', 'face:skin;rm', 'sky', '../x']) assert.ok(!validDetectorKind(kind), kind);
+  for (const kind of ['person', 'subject', 'face:skin', 'face:teeth,eyes', 'sky']) assert.ok(validDetectorKind(kind), kind);
+  for (const kind of ['face', 'face:', 'face:nose', 'face:skin;rm', 'cloud', '../x']) assert.ok(!validDetectorKind(kind), kind);
 });
 
 test('face detections pass the face parts to the detector, and tiny ones still count', async () => {
@@ -278,4 +278,45 @@ test('brush strokes: validated, painted, erased and mapped like gradients', () =
   // A full brush recipe fits the recipe body limit with room to spare.
   const full = Array.from({ length: 12 }, () => ({ kind: 'brush', mode: 'add', strokes: [{ r: 0.1, soft: 50, flow: 1, erase: false, pts: many.slice(0, BRUSH_POINT_LIMIT * 2).map((value) => Math.round(value * 1e4) / 1e4 + 0.0001) }] }));
   assert.ok(JSON.stringify(full).length < 2 * 1024 * 1024);
+});
+
+test('sky rules: smooth bright top grows, indoor scenes and dark blue walls do not, foreground stays out', async () => {
+  const { detectSky, skyMask, skySceneAllowed } = await import('../src/sky-mask.js');
+  const width = 240; const height = 160;
+  // Top 40 %: smooth sky getting lighter downwards; below: textured green; a "person" box in the sky.
+  const photo = (sky = [110, 160, 235], noise = 60) => {
+    const rgb = new Uint8Array(width * height * 3);
+    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 3;
+      if (y < height * 0.4) { const lift = y / 3; rgb[i] = sky[0] + lift; rgb[i + 1] = sky[1] + lift; rgb[i + 2] = Math.min(255, sky[2] + lift / 2); }
+      else { const n = ((x * 7919 + y * 104729) % 97) / 97 * noise; rgb[i] = 40 + n; rgb[i + 1] = 90 + n; rgb[i + 2] = 30 + n / 2; }
+    }
+    return rgb;
+  };
+  const foreground = new Uint8Array(width * height);
+  for (let y = 10; y < 60; y += 1) for (let x = 100; x < 130; x += 1) foreground[y * width + x] = 255;
+  const outdoor = { outdoor: 0.5 };
+  const sky = skyMask(photo(), width, height, { labels: outdoor, foreground });
+  assert.equal(sky.found, true, sky.reason);
+  assert.ok(sky.coverage > 0.3 && sky.coverage < 0.41, `coverage ${sky.coverage}`);
+  assert.equal(sky.mask[20 * width + 20], 255);
+  assert.equal(sky.mask[120 * width + 20], 0); // grass
+  assert.equal(sky.mask[30 * width + 115], 0); // the person
+  // Indoors (a white wall looks like an overcast sky): not without a tap; a tap overrides.
+  const indoor = { window: 0.7, outdoor: 0.02 };
+  assert.equal(skySceneAllowed(indoor), false);
+  assert.equal(skySceneAllowed({ tree: 0.7, sky: 0.08, blue_sky: 0.08 }), true);
+  assert.equal(skyMask(photo([230, 230, 230]), width, height, { labels: indoor }).reason, 'indoor');
+  assert.equal(skyMask(photo([230, 230, 230]), width, height, { labels: indoor, pick: { x: 0.1, y: 0.1 } }).found, true);
+  // A dark blue wall at the top of an otherwise bright frame is not a sky.
+  const tunnel = photo([20, 70, 110], 0);
+  for (let i = Math.round(height * 0.4) * width * 3; i < tunnel.length; i += 1) tunnel[i] = 235;
+  assert.equal(skyMask(tunnel, width, height, { labels: outdoor }).found, false);
+  // Full-size helper: runs at ~512 px and scales back.
+  const big = 4; const bigRgb = new Uint8Array(width * big * height * big * 3); const small = photo();
+  for (let y = 0; y < height * big; y += 1) for (let x = 0; x < width * big; x += 1) for (let c = 0; c < 3; c += 1) bigRgb[(y * width * big + x) * 3 + c] = small[(Math.floor(y / big) * width + Math.floor(x / big)) * 3 + c];
+  const full = detectSky(bigRgb, null, width * big, height * big, { labels: outdoor });
+  assert.equal(full.found, true);
+  assert.equal(full.mask.length, width * big * height * big);
+  assert.ok(full.mask[50 * width * big + 50] > 200 && full.mask[500 * width * big + 50] < 50);
 });

@@ -38,7 +38,7 @@ import {
   BRUSH_POINT_LIMIT, BRUSH_RADIUS, BRUSH_STROKE_LIMIT, brushPointCount, composeMaskParts, DEFAULT_FEATHER, detectorKind, FACE_PARTS, finishWeights, isAiComponent, MASK_EMPTY_COVERAGE, LOCAL_ADJUST_FIELDS, LOCAL_ADJUST_LABELS,
   LOCAL_MASK_LIMIT, localMaskHasEffect, MASK_COMPONENT_KINDS, MASK_COMPONENT_LIMIT, MASK_COMPONENT_MODES,
   maskPartsLabel, newLocalMask, newMaskComponent, resampleMask, weightCoverage, weightsToBytes,
-} from './local-adjust.js?v=4';
+} from './local-adjust.js?v=5';
 import { applyStyleToRecipe, describeStyleSettings, styleLookFields, styleSettingsFromRecipe } from './style-merge.js?v=2';
 import { groupsInRecipe, pickRecipeGroups } from './recipe-groups.js';
 import { AUTO_TONE_FIELDS, analyzePixels, autoToneFromStats, blendAutoTone } from './auto-tone.js?v=1';
@@ -11185,6 +11185,7 @@ function partName(part) {
   if (part.kind === 'brush') return `筆刷（${part.strokes.length ? `${part.strokes.length} 筆` : '還沒畫'}）`;
   if (!isAiComponent(part)) return MASK_COMPONENT_KINDS[part.kind];
   if (part.kind === 'face') return `臉部（${part.pick ? '點選的那張臉' : '所有臉'}）`;
+  if (part.kind === 'sky') return `天空（${part.pick ? '從點選處長出' : '自動'}）`;
   return `${MASK_COMPONENT_KINDS[part.kind]}（${part.pick ? '點選的那個' : '全部'}）`;
 }
 
@@ -11256,12 +11257,15 @@ function renderLocalMasks() {
     const action = Object.assign(document.createElement('button'), { type: 'button', className: 'mask-part-action', disabled: !editable });
     if (isAiComponent(part)) {
       action.textContent = active ? '點照片…' : part.pick ? '改點' : '點選';
-      action.title = part.kind === 'face' ? '點照片上的一張臉，只選那張臉' : '點照片上的一個人或物件，只選那一個';
+      action.title = {
+        face: '點照片上的一張臉，只選那張臉',
+        sky: '點照片上的天空，從那裡長出範圍（自動找不到、或要選窗外的天空時用）',
+      }[part.kind] ?? '點照片上的一個人或物件，只選那一個';
       action.addEventListener('click', () => startMaskInteraction(mask.id, index, 'pick'));
       row.append(action);
       if (part.pick) {
         const all = Object.assign(document.createElement('button'), { type: 'button', className: 'mask-part-action', textContent: '全部', disabled: !editable });
-        all.title = part.kind === 'face' ? '改回選取所有的臉' : `改回選取全部的${MASK_COMPONENT_KINDS[part.kind]}`;
+        all.title = { face: '改回選取所有的臉', sky: '改回自動找天空' }[part.kind] ?? `改回選取全部的${MASK_COMPONENT_KINDS[part.kind]}`;
         all.addEventListener('click', () => updatePart(mask.id, index, { pick: null }));
         row.append(all);
       }
@@ -11396,7 +11400,7 @@ function startMaskInteraction(maskId, partIndex, action) {
   setDetailPicking(false);
   ui.interaction = { maskId, partIndex, action, drag: null };
   ui.drawText.textContent = {
-    pick: '點一下照片上要選的那個人或物件',
+    pick: { face: '點一下照片上要選的那張臉', sky: '點一下照片上的天空，從那裡長出範圍' }[draftLocalMasks.find((mask) => mask.id === maskId)?.components[partIndex]?.kind] ?? '點一下照片上要選的那個人或物件',
     linear: '在照片上拖曳：起點全套用，終點淡出',
     radial: '在照片上從中心往外拖曳出範圍',
     brush: matchMedia('(pointer: coarse)').matches ? '在照片上塗抹要調整的地方' : '在照片上塗抹；按住 Option 暫時改擦，[ ] 調大小',
@@ -11626,6 +11630,10 @@ async function loadMaskDetection(photoId, part) {
           const faces = part.kind === 'face' && !part.pick && instances > 1 ? `（${instances} 張臉）` : '';
           const share = coverageText(coverage);
           statusText(ui.status, `已選取${part.pick ? '點選的' : ''}${name}${faces}：約占畫面 ${share}${many}`);
+        } else if (part.kind === 'sky') {
+          statusText(ui.status, part.pick
+            ? '那個位置看起來不像天空（要平滑、偏亮的區域）；換個地方點'
+            : '沒有自動找到天空（室內、天空太小或被樹遮住時找不到）；可以按「點選」再點天空', { warn: true });
         } else if (part.kind === 'face') {
           statusText(ui.status, part.pick ? '那個位置沒有偵測到臉；請點在臉上' : '這張照片裡找不到臉（太小、側臉或被遮住時偵測不到）', { warn: true });
         } else if (part.pick) {

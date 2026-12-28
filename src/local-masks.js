@@ -13,6 +13,7 @@ import {
   LOCAL_ADJUST_FIELDS, LOCAL_MASK_KINDS, LOCAL_MASK_VERSION, MASK_EMPTY_COVERAGE, outputMapping, refineMask, resampleMask, rgbLuma, weightCoverage,
 } from '../public/local-adjust.js';
 import { renderedImageSize } from '../public/geometry-tools.js';
+import { detectSky } from './sky-mask.js';
 
 const execFileAsync = promisify(execFile);
 export const PREVIEW_MASK_EDGE = 1600;
@@ -170,8 +171,15 @@ export class LocalMasker {
       const info = JSON.parse(stdout);
       const width = Number(info.width);
       const height = Number(info.height);
-      const [rgb, rough] = await Promise.all([readFile(rgbPath), readFile(maskPath)]);
-      if (rgb.length !== width * height * 3 || rough.length !== width * height) throw new LocalMaskError('遮罩偵測器回傳的尺寸不符');
+      const [rgb, detected] = await Promise.all([readFile(rgbPath), readFile(maskPath)]);
+      if (rgb.length !== width * height * 3 || detected.length !== width * height) throw new LocalMaskError('遮罩偵測器回傳的尺寸不符');
+      let rough = detected;
+      if (kind === 'sky') {
+        // The detector gave the foreground; the sky itself comes from the rules (D-113).
+        const sky = detectSky(rgb, info.found ? detected : null, width, height, { pick, labels: info.labels ?? {} });
+        rough = sky.mask;
+        info.found = sky.found;
+      }
       const luma = rgbLuma(rgb, width, height);
       const lumaBytes = new Uint8Array(width * height);
       for (let i = 0; i < lumaBytes.length; i += 1) lumaBytes[i] = Math.round(luma[i] * 255);

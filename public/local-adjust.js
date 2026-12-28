@@ -6,11 +6,12 @@
 // 第 3 批 (D-112)：筆刷。一塊筆刷是一串筆觸（大小、柔邊、濃度、畫或擦），同樣記在底圖座標。
 import { FULL_CROP, fitCropToRotation, hasCropRect, recipeCropRect } from './geometry-tools.js?v=2';
 
-// AI 偵測的種類（伺服器路由與偵測器只認這兩種）。
+// AI 偵測的種類（伺服器路由與偵測器只認這些）。天空 (D-113) 由規則找出，見 src/sky-mask.js。
 export const LOCAL_MASK_KINDS = Object.freeze({
   person: '人物',
   subject: '主體',
   face: '臉部',
+  sky: '天空',
 });
 // 臉部五官 (D-111)，依顯示順序；偵測器以 face:<部位,…> 指定。
 export const FACE_PARTS = Object.freeze({
@@ -75,7 +76,8 @@ export function newMaskComponent(kind, mode = 'add') {
 export function newLocalMask(kind, id) {
   // Face parts are small: a lighter default feather keeps lips and eyes crisp.
   // A brush has its own soft edge, so the mask adds no feather of its own.
-  const feather = kind === 'face' ? { feather: 6 } : kind === 'brush' ? { feather: 0 } : {};
+  // The sky's outline is already snapped to the photo's edges; a wide feather would leave a halo.
+  const feather = kind === 'face' || kind === 'sky' ? { feather: 6 } : kind === 'brush' ? { feather: 0 } : {};
   return normalizeLocalMask({ id, components: [newMaskComponent(kind)], ...feather });
 }
 
