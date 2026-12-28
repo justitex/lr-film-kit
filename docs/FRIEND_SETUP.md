@@ -53,9 +53,13 @@ LR film 是在自己 Mac 上執行的 RAW 瀏覽、挑片與修圖網頁服務�
 
 ```sh
 # Homebrew（已安裝可略過）：https://brew.sh
-brew install node ffmpeg
+brew install node ffmpeg exiftool
 node --version   # 必須是 v26 以上
+exiftool -ver    # 有印出版本號就好
 ```
+
+- **ExifTool**：讀照片的拍攝時間、相機與方向，輸出時寫入 EXIF。LR film 固定從 `/opt/homebrew/bin/exiftool` 呼叫，所以請用上面的 Homebrew 安裝，不要用官網的 pkg 安裝檔。
+- 安裝 Homebrew 時會一併裝好 Xcode 命令列工具；AI 遮罩第一次使用時會用它在本機編譯偵測器（約半分鐘）。
 
 - **RawTherapee 5.13**：到 RawTherapee 官網下載 macOS 版，拖進「應用程式」。LR film 用它算精準預覽和輸出（固定路徑 `/Applications/RawTherapee.app`）。
 - 下載這個 repo：
