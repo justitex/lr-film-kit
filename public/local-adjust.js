@@ -3,6 +3,7 @@
 // 讓預覽和輸出一致。所有運算都在顯示用 sRGB 值（0–1）上進行，接在整張照片的調整之後。
 // 第二期第 1 批 (D-110)：一個遮罩由最多 4 塊組成（加入／減去／交集），可點選單一人物或物件，
 // 另有線性與放射漸層。點與漸層都記在「即時預覽的 RAW 底圖」座標（未裁切、未旋轉，0–1）。
+// 第 3 批 (D-112)：筆刷。一塊筆刷是一串筆觸（大小、柔邊、濃度、畫或擦），同樣記在底圖座標。
 import { FULL_CROP, fitCropToRotation, hasCropRect, recipeCropRect } from './geometry-tools.js?v=2';
 
 // AI 偵測的種類（伺服器路由與偵測器只認這兩種）。
@@ -22,11 +23,16 @@ export const MASK_COMPONENT_KINDS = Object.freeze({
   ...LOCAL_MASK_KINDS,
   linear: '線性漸層',
   radial: '放射漸層',
+  brush: '筆刷',
 });
 export const MASK_COMPONENT_MODES = Object.freeze({ add: '加入', subtract: '減去', intersect: '交集' });
 export const LOCAL_MASK_LIMIT = 3;
 export const MASK_COMPONENT_LIMIT = 4;
 export const LOCAL_MASK_VERSION = 2;
+// 筆刷 (D-112)：半徑以底圖高度為單位；一塊筆刷的筆觸與點數上限（存檔大小約 100 KB 內）。
+export const BRUSH_RADIUS = Object.freeze([0.002, 0.5]);
+export const BRUSH_STROKE_LIMIT = 300;
+export const BRUSH_POINT_LIMIT = 6000;
 
 export function isAiComponent(component) {
   return Object.hasOwn(LOCAL_MASK_KINDS, component?.kind);
@@ -61,13 +67,16 @@ export function newMaskComponent(kind, mode = 'add') {
   const shape = kind === 'linear'
     ? { x1: 0.5, y1: 0.3, x2: 0.5, y2: 0.7 }
     : kind === 'radial' ? { cx: 0.5, cy: 0.5, rx: 0.25, ry: 0.25 }
-      : kind === 'face' ? { pick: null, parts: ['skin'] } : { pick: null };
+      : kind === 'face' ? { pick: null, parts: ['skin'] }
+        : kind === 'brush' ? { strokes: [] } : { pick: null };
   return normalizeMaskComponent({ kind, mode, ...shape }, mode === 'add' ? 0 : 1);
 }
 
 export function newLocalMask(kind, id) {
   // Face parts are small: a lighter default feather keeps lips and eyes crisp.
-  return normalizeLocalMask({ id, components: [newMaskComponent(kind)], ...(kind === 'face' ? { feather: 6 } : {}) });
+  // A brush has its own soft edge, so the mask adds no feather of its own.
+  const feather = kind === 'face' ? { feather: 6 } : kind === 'brush' ? { feather: 0 } : {};
+  return normalizeLocalMask({ id, components: [newMaskComponent(kind)], ...feather });
 }
 
 /** The detector's name for an AI part: person, subject or face:skin,lips… */
@@ -91,6 +100,7 @@ export function normalizeMaskComponent(input, index = 0) {
     if (Math.hypot(shape.x2 - shape.x1, shape.y2 - shape.y1) < 0.005) throw new TypeError('線性漸層太短');
     return { kind, mode, ...shape };
   }
+  if (kind === 'brush') return { kind, mode, strokes: normalizeStrokes(input.strokes) };
   if (kind === 'radial') {
     return {
       kind, mode, cx: point(input.cx, 'cx'), cy: point(input.cy, 'cy'),
@@ -108,6 +118,33 @@ export function normalizeMaskComponent(input, index = 0) {
     return { kind, mode, pick, parts };
   }
   return { kind, mode, pick };
+}
+
+/** One brush stroke: { r, soft 0–100, flow 0.05–1, erase, pts: [x, y, x, y, …] }. */
+export function normalizeStroke(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new TypeError('Each brush stroke must be an object');
+  const pts = Array.isArray(input.pts) ? input.pts : [];
+  if (pts.length < 2 || pts.length % 2) throw new TypeError('masks.components.strokes.pts must be x, y pairs');
+  return {
+    r: bounded(input.r, 'strokes.r', ...BRUSH_RADIUS),
+    soft: bounded(input.soft ?? 50, 'strokes.soft', 0, 100),
+    flow: bounded(input.flow ?? 1, 'strokes.flow', 0.05, 1),
+    erase: Boolean(input.erase),
+    pts: pts.map((value) => Math.round(point(value, 'strokes.pts') * 1e4) / 1e4),
+  };
+}
+
+function normalizeStrokes(input) {
+  if (input === undefined || input === null) return [];
+  if (!Array.isArray(input)) throw new TypeError('masks.components.strokes must be a list');
+  if (input.length > BRUSH_STROKE_LIMIT) throw new TypeError(`筆刷最多 ${BRUSH_STROKE_LIMIT} 筆`);
+  const strokes = input.map(normalizeStroke);
+  if (brushPointCount(strokes) > BRUSH_POINT_LIMIT) throw new TypeError('筆刷畫得太多了，請另開一塊筆刷');
+  return strokes;
+}
+
+export function brushPointCount(strokes) {
+  return (strokes ?? []).reduce((total, stroke) => total + stroke.pts.length / 2, 0);
 }
 
 export function normalizeLocalMask(input) {
@@ -387,11 +424,87 @@ export function gradientWeight(component, u, v, aspect = 1) {
 }
 
 /**
+ * Brush strokes rasterised on a base-image grid (width × height covering uv
+ * 0–1). Each stroke is the union of round dabs along its line: full inside
+ * r·(1 − soft), fading to nothing at r (r in base heights). A painting stroke
+ * raises the weight to its flow; an erasing stroke takes its share away.
+ */
+export function brushRaster(component, width, height, aspect = 1, { reuse = false } = {}) {
+  const strokes = component.strokes ?? [];
+  // While painting, the strokes before the current one are the same objects
+  // as last time: start from their raster instead of redrawing them.
+  let start = 0;
+  let out = null;
+  if (reuse) {
+    let best = null;
+    for (const entry of brushRasterCache) {
+      if (entry.width !== width || entry.height !== height || entry.aspect !== aspect || entry.prefix.length > strokes.length) continue;
+      if (entry.prefix.every((stroke, index) => stroke === strokes[index]) && (!best || entry.prefix.length > best.prefix.length)) best = entry;
+    }
+    if (best) { start = best.prefix.length; out = Float32Array.from(best.raster); }
+  }
+  out ??= new Float32Array(width * height);
+  const scratch = new Float32Array(width * height);
+  for (let index = start; index < strokes.length; index += 1) {
+    if (reuse && index === strokes.length - 1 && index > start) {
+      brushRasterCache.unshift({ width, height, aspect, prefix: strokes.slice(0, index), raster: Float32Array.from(out) });
+      brushRasterCache.length = Math.min(brushRasterCache.length, 4);
+    }
+    paintStroke(out, scratch, strokes[index], width, height, aspect);
+  }
+  return out;
+}
+const brushRasterCache = [];
+
+function paintStroke(out, stroke, { r, soft, flow, erase, pts }, width, height, aspect) {
+  const pixel = 1 / height; // one grid row in base heights
+  const outer = Math.max(r, pixel);
+  const inner = Math.min(outer - pixel, r * (1 - soft / 100));
+  let minX = width; let minY = height; let maxX = -1; let maxY = -1;
+  const count = pts.length / 2;
+  for (let k = 0; k < count; k += 1) {
+    // Segment from point k−1 (or k itself for the first dab) to point k, in base heights.
+    const ax = pts[2 * Math.max(0, k - 1)] * aspect; const ay = pts[2 * Math.max(0, k - 1) + 1];
+    const bx = pts[2 * k] * aspect; const by = pts[2 * k + 1];
+    const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - outer) / aspect * width));
+    const x1 = Math.min(width - 1, Math.ceil((Math.max(ax, bx) + outer) / aspect * width));
+    const y0 = Math.max(0, Math.floor((Math.min(ay, by) - outer) * height));
+    const y1 = Math.min(height - 1, Math.ceil((Math.max(ay, by) + outer) * height));
+    if (x0 > x1 || y0 > y1) continue;
+    minX = Math.min(minX, x0); maxX = Math.max(maxX, x1); minY = Math.min(minY, y0); maxY = Math.max(maxY, y1);
+    const dx = bx - ax; const dy = by - ay;
+    const length2 = dx * dx + dy * dy;
+    for (let y = y0; y <= y1; y += 1) {
+      const py = (y + 0.5) / height;
+      for (let x = x0; x <= x1; x += 1) {
+        const px = ((x + 0.5) / width) * aspect;
+        const t = length2 > 0 ? Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / length2)) : 0;
+        const distance = Math.hypot(px - ax - t * dx, py - ay - t * dy);
+        if (distance >= outer) continue;
+        const value = 1 - smoothstep(inner, outer, distance);
+        const index = y * width + x;
+        if (value > stroke[index]) stroke[index] = value;
+      }
+    }
+  }
+  for (let y = minY; y <= maxY; y += 1) {
+    for (let x = minX; x <= maxX; x += 1) {
+      const index = y * width + x;
+      const value = stroke[index] * flow;
+      if (!value) continue;
+      out[index] = erase ? out[index] * (1 - value) : Math.max(out[index], value);
+      stroke[index] = 0;
+    }
+  }
+}
+
+/**
  * Combines a mask's parts on a grid. `aiWeights[i]` is the grid weights of
  * part i when it is an AI part (null when not detected: counts as empty).
  * `toBase(u, v)` maps grid uv to base-image uv (identity for the preview).
+ * `reuseBrush` keeps recent brush rasters for the next call (live painting).
  */
-export function composeMaskParts(components, gridWidth, gridHeight, aiWeights, { toBase = (u, v) => [u, v], aspect = 1 } = {}) {
+export function composeMaskParts(components, gridWidth, gridHeight, aiWeights, { toBase = (u, v) => [u, v], aspect = 1, reuseBrush = false } = {}) {
   const n = gridWidth * gridHeight;
   const out = new Float32Array(n);
   const needsBase = components.some((component) => !isAiComponent(component));
@@ -407,8 +520,22 @@ export function composeMaskParts(components, gridWidth, gridHeight, aiWeights, {
   }
   components.forEach((component, index) => {
     const ai = isAiComponent(component) ? aiWeights[index] : null;
+    let brush = null;
+    if (component.kind === 'brush') {
+      // Raster on the base at about the grid's resolution, then sample it where each grid point lands.
+      const edge = Math.max(gridWidth, gridHeight);
+      const rasterWidth = Math.max(1, Math.round(aspect >= 1 ? edge : edge * aspect));
+      const rasterHeight = Math.max(1, Math.round(aspect >= 1 ? edge / aspect : edge));
+      const raster = brushRaster(component, rasterWidth, rasterHeight, aspect, { reuse: reuseBrush });
+      brush = new Float32Array(n);
+      for (let i = 0; i < n; i += 1) {
+        const u = baseU[i]; const v = baseV[i];
+        brush[i] = u < 0 || u > 1 || v < 0 || v > 1 ? 0 : sampleBilinear(raster, rasterWidth, rasterHeight, u, v);
+      }
+    }
     for (let i = 0; i < n; i += 1) {
-      const value = isAiComponent(component) ? (ai ? ai[i] : 0) : gradientWeight(component, baseU[i], baseV[i], aspect);
+      const value = isAiComponent(component) ? (ai ? ai[i] : 0)
+        : brush ? brush[i] : gradientWeight(component, baseU[i], baseV[i], aspect);
       if (index === 0 || component.mode === 'add') out[i] = Math.max(out[i], value);
       else if (component.mode === 'subtract') out[i] *= 1 - value;
       else out[i] *= value;
@@ -465,7 +592,8 @@ export function maskPartsLabel(mask) {
   const sign = { add: ' + ', subtract: ' − ', intersect: ' ∩ ' };
   return mask.components.map((component, index) => {
     const parts = component.kind === 'face' ? component.parts.map((part) => FACE_PARTS[part]).join('、') : '';
-    const notes = [parts, isAiComponent(component) && component.pick ? '點選' : ''].filter(Boolean).join('，');
+    const strokes = component.kind === 'brush' ? `${component.strokes.length} 筆` : '';
+    const notes = [parts, strokes, isAiComponent(component) && component.pick ? '點選' : ''].filter(Boolean).join('，');
     const name = MASK_COMPONENT_KINDS[component.kind] + (notes ? `（${notes}）` : '');
     return index === 0 ? name : `${sign[component.mode]}${name}`;
   }).join('');

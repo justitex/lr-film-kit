@@ -84,6 +84,8 @@ assertWritableFoldersOutsideLibraries(config);
 
 await mkdir(config.dataRoot, { recursive: true });
 const MIB = 1024 * 1024;
+// Recipes can carry brush strokes (D-112): up to 12 brush parts of 6000 points each.
+const RECIPE_BODY_BYTES = 2 * MIB;
 const preferences = new PreferencesStore(config.dataRoot, {
   cacheMaxMb: Math.round(config.cacheMaxBytes / MIB),
   videoCacheMaxMb: Math.round(config.videoCacheMaxBytes / MIB),
@@ -2302,7 +2304,7 @@ async function handle(request, response) {
     }
     if (request.method === 'PUT') {
       try {
-        const body = await readJson(request);
+        const body = await readJson(request, RECIPE_BODY_BYTES);
         const recipe = await saveRecipeForItem(item, body.recipe, body.baseRevision);
         return json(response, 200, { recipe });
       } catch (error) {
@@ -2383,7 +2385,7 @@ async function handle(request, response) {
     if (request.method === 'GET' && !snapshotId) return json(response, 200, { snapshots: recipes.snapshots(item.id) });
     if (request.method === 'POST' && !snapshotId) {
       try {
-        const body = await readJson(request, 64 * 1024);
+        const body = await readJson(request, RECIPE_BODY_BYTES);
         const snapshot = recipes.createSnapshot(item.id, body.name, body.recipe);
         return json(response, 201, { snapshot, snapshots: recipes.snapshots(item.id) });
       } catch (error) {
@@ -2422,7 +2424,7 @@ async function handle(request, response) {
     const item = catalog.get(detailMatch[1]);
     if (!item) return json(response, 404, { error: 'Photo not found; refresh the catalog first' });
     try {
-      const body = await readJson(request);
+      const body = await readJson(request, RECIPE_BODY_BYTES);
       const x = Number(body.x);
       const y = Number(body.y);
       if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) throw new TypeError('x and y must be between 0 and 1');

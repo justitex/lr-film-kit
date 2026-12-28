@@ -35,10 +35,10 @@ import {
 } from './memory-collage.js';
 import { LookPreview } from './look-preview.js?v=13';
 import {
-  composeMaskParts, DEFAULT_FEATHER, detectorKind, FACE_PARTS, finishWeights, isAiComponent, MASK_EMPTY_COVERAGE, LOCAL_ADJUST_FIELDS, LOCAL_ADJUST_LABELS,
+  BRUSH_POINT_LIMIT, BRUSH_RADIUS, BRUSH_STROKE_LIMIT, brushPointCount, composeMaskParts, DEFAULT_FEATHER, detectorKind, FACE_PARTS, finishWeights, isAiComponent, MASK_EMPTY_COVERAGE, LOCAL_ADJUST_FIELDS, LOCAL_ADJUST_LABELS,
   LOCAL_MASK_LIMIT, localMaskHasEffect, MASK_COMPONENT_KINDS, MASK_COMPONENT_LIMIT, MASK_COMPONENT_MODES,
   maskPartsLabel, newLocalMask, newMaskComponent, resampleMask, weightCoverage, weightsToBytes,
-} from './local-adjust.js?v=3';
+} from './local-adjust.js?v=4';
 import { applyStyleToRecipe, describeStyleSettings, styleLookFields, styleSettingsFromRecipe } from './style-merge.js?v=2';
 import { groupsInRecipe, pickRecipeGroups } from './recipe-groups.js';
 import { AUTO_TONE_FIELDS, analyzePixels, autoToneFromStats, blendAutoTone } from './auto-tone.js?v=1';
@@ -11067,7 +11067,7 @@ async function deleteSnapshot(snapshot, button) {
   setEditMode(x.mode, { remember: false });
 })();
 
-// ---- AI 局部遮罩 (D-108, D-110) ------------------------------------------
+// ---- AI 局部遮罩 (D-108, D-110, D-111, D-112) ------------------------------
 // 遮罩由最多 4 塊組成（人物、主體、線性／放射漸層；加入／減去／交集）。AI 塊在 Mac 上
 // 用 Apple Vision 偵測（即時預覽的 RAW 底圖、快取），可點選單一人物／物件；漸層與點都記在
 // 底圖座標。這裡組合、羽化／反轉後交給 WebGL 預覽；成品會在 RawTherapee 輸出上重新偵測。
@@ -11089,6 +11089,13 @@ function maskUi() {
     draw: document.querySelector('#mask-draw'),
     drawText: document.querySelector('#mask-draw-text'),
     drawCancel: document.querySelector('#mask-draw-cancel'),
+    brushPanel: document.querySelector('#mask-brush'),
+    brushModes: [...document.querySelectorAll('[data-brush-erase]')],
+    brushInputs: Object.fromEntries(['size', 'soft', 'flow'].map((name) => [name, {
+      input: document.querySelector(`#mask-brush-${name}`), output: document.querySelector(`#mask-brush-${name}-value`),
+    }])),
+    brush: loadBrushSettings(),
+    brushCursor: null,
     invert: document.querySelector('#mask-invert'),
     overlay: document.querySelector('#mask-overlay'),
     feather: document.querySelector('#mask-feather'),
@@ -11124,6 +11131,41 @@ function maskUi() {
   return localMaskUi;
 }
 
+// ---- 筆刷設定 (D-112)：大小、柔邊、濃度、畫／擦，記在這台裝置上 ----
+
+function loadBrushSettings() {
+  const fallback = { size: 30, soft: 50, flow: 100, erase: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem('lrFilm.maskBrush') || '{}');
+    const clamp = (value, minimum, maximum, otherwise) => (Number.isFinite(Number(value)) ? Math.min(maximum, Math.max(minimum, Math.round(Number(value)))) : otherwise);
+    return {
+      size: clamp(saved.size, 1, 100, fallback.size), soft: clamp(saved.soft, 0, 100, fallback.soft),
+      flow: clamp(saved.flow, 5, 100, fallback.flow), erase: false,
+    };
+  } catch { return fallback; }
+}
+
+function saveBrushSettings() {
+  const { size, soft, flow } = maskUi().brush;
+  try { localStorage.setItem('lrFilm.maskBrush', JSON.stringify({ size, soft, flow })); } catch { /* private mode */ }
+}
+
+/** Brush radius in base-image heights for the size slider (1–100). */
+// Size 30 is about 3 % of the photo's height, 100 is 30 %.
+function brushRadius(size) {
+  const minimum = BRUSH_RADIUS[0] + 0.001;
+  return Math.round((minimum + ((size / 100) ** 2) * (0.3 - minimum)) * 1e4) / 1e4;
+}
+
+function renderBrushControls() {
+  const ui = maskUi();
+  for (const button of ui.brushModes) button.setAttribute('aria-pressed', String((button.dataset.brushErase === '1') === ui.brush.erase));
+  for (const [name, { input, output }] of Object.entries(ui.brushInputs)) {
+    input.value = String(ui.brush[name]);
+    output.textContent = String(ui.brush[name]);
+  }
+}
+
 function maskLabel(mask) {
   return `${maskPartsLabel(mask)}${mask.invert ? '（反轉）' : ''}`;
 }
@@ -11140,6 +11182,7 @@ function selectedMask() {
 }
 
 function partName(part) {
+  if (part.kind === 'brush') return `筆刷（${part.strokes.length ? `${part.strokes.length} 筆` : '還沒畫'}）`;
   if (!isAiComponent(part)) return MASK_COMPONENT_KINDS[part.kind];
   if (part.kind === 'face') return `臉部（${part.pick ? '點選的那張臉' : '所有臉'}）`;
   return `${MASK_COMPONENT_KINDS[part.kind]}（${part.pick ? '點選的那個' : '全部'}）`;
@@ -11221,6 +11264,17 @@ function renderLocalMasks() {
         all.title = part.kind === 'face' ? '改回選取所有的臉' : `改回選取全部的${MASK_COMPONENT_KINDS[part.kind]}`;
         all.addEventListener('click', () => updatePart(mask.id, index, { pick: null }));
         row.append(all);
+      }
+    } else if (part.kind === 'brush') {
+      action.textContent = active ? '塗抹中…' : part.strokes.length ? '繼續畫' : '畫';
+      action.title = '在照片上塗出要調整的地方';
+      action.addEventListener('click', () => startMaskInteraction(mask.id, index, 'brush'));
+      row.append(action);
+      if (part.strokes.length) {
+        const clear = Object.assign(document.createElement('button'), { type: 'button', className: 'mask-part-action', textContent: '清除', disabled: !editable });
+        clear.title = '擦掉這塊筆刷的所有筆觸（⌘Z 可退回）';
+        clear.addEventListener('click', () => updatePart(mask.id, index, { strokes: [] }));
+        row.append(clear);
       }
     } else {
       action.textContent = active ? '拖曳…' : '重畫';
@@ -11345,9 +11399,14 @@ function startMaskInteraction(maskId, partIndex, action) {
     pick: '點一下照片上要選的那個人或物件',
     linear: '在照片上拖曳：起點全套用，終點淡出',
     radial: '在照片上從中心往外拖曳出範圍',
+    brush: matchMedia('(pointer: coarse)').matches ? '在照片上塗抹要調整的地方' : '在照片上塗抹；按住 Option 暫時改擦，[ ] 調大小',
   }[action];
+  ui.drawCancel.textContent = action === 'brush' ? '完成' : '取消';
+  ui.brushPanel.hidden = action !== 'brush';
+  if (action === 'brush') renderBrushControls();
   ui.draw.hidden = false;
   elements.viewerStage.classList.add('mask-drawing');
+  elements.viewerStage.classList.toggle('mask-brushing', action === 'brush');
   renderLocalMasks();
 }
 
@@ -11356,8 +11415,75 @@ function endMaskInteraction() {
   if (!ui?.interaction) return;
   ui.interaction = null;
   ui.draw.hidden = true;
-  elements.viewerStage.classList.remove('mask-drawing');
+  ui.brushPanel.hidden = true;
+  if (ui.brushCursor) ui.brushCursor.hidden = true;
+  elements.viewerStage.classList.remove('mask-drawing', 'mask-brushing');
   updateLocalMaskPreview();
+}
+
+/** Ring under the pointer showing the brush size (outer) and its hard core (inner). */
+function placeBrushCursor(event) {
+  const ui = maskUi();
+  if (!ui.brushCursor) {
+    ui.brushCursor = Object.assign(document.createElement('div'), { className: 'mask-brush-cursor', hidden: true });
+    ui.brushCursor.setAttribute('aria-hidden', 'true');
+    elements.viewerStage.append(ui.brushCursor);
+  }
+  const cursor = ui.brushCursor;
+  const canvas = elements.viewerCanvas;
+  const height = parseFloat(canvas.style.height) * zoom.scale;
+  if (!event || !height || ui.interaction?.action !== 'brush') { cursor.hidden = true; return; }
+  const stage = elements.viewerStage.getBoundingClientRect();
+  const diameter = Math.max(4, 2 * brushRadius(ui.brush.size) * height);
+  const erase = ui.brush.erase !== Boolean(event.altKey);
+  Object.assign(cursor.style, {
+    width: `${diameter}px`, height: `${diameter}px`,
+    left: `${event.clientX - stage.left}px`, top: `${event.clientY - stage.top}px`,
+  });
+  cursor.style.setProperty('--brush-inner', `${(ui.brush.soft / 200) * 100}%`);
+  cursor.classList.toggle('is-erase', erase);
+  cursor.hidden = false;
+}
+
+function brushPart(interaction) {
+  const mask = draftLocalMasks.find((entry) => entry.id === interaction.maskId);
+  const part = mask?.components[interaction.partIndex];
+  return part?.kind === 'brush' ? part : null;
+}
+
+function brushStrokeStart(event, interaction, point) {
+  const ui = maskUi();
+  const part = brushPart(interaction);
+  if (!part) { endMaskInteraction(); renderLocalMasks(); return; }
+  if (part.strokes.length >= BRUSH_STROKE_LIMIT || brushPointCount(part.strokes) >= BRUSH_POINT_LIMIT - 1) {
+    statusText(ui.status, '這塊筆刷已經畫滿了；請按「筆刷」另加一塊，或另開一個遮罩。', { warn: true });
+    return;
+  }
+  const round = (value) => Math.round(Math.min(2, Math.max(-1, value)) * 1e4) / 1e4;
+  const stroke = {
+    r: brushRadius(ui.brush.size), soft: ui.brush.soft, flow: ui.brush.flow / 100,
+    erase: ui.brush.erase !== Boolean(event.altKey), pts: [round(point.u), round(point.v)],
+  };
+  draftCheckpoint();
+  updatePart(interaction.maskId, interaction.partIndex, { strokes: [...part.strokes, stroke] }, { checkpoint: false, render: false });
+  interaction.drag = { pointerId: event.pointerId, brush: true, last: point };
+  elements.viewerStage.setPointerCapture?.(event.pointerId);
+}
+
+function brushStrokeMove(interaction, point) {
+  const part = brushPart(interaction);
+  const stroke = part?.strokes.at(-1);
+  if (!stroke) return;
+  const canvas = elements.viewerCanvas;
+  const aspect = canvas.width / canvas.height || 1;
+  const { last } = interaction.drag;
+  // A new point every fifth of the radius keeps strokes smooth and small.
+  if (Math.hypot((point.u - last.u) * aspect, point.v - last.v) < Math.max(stroke.r * 0.2, 0.0015)) return;
+  if (brushPointCount(part.strokes) >= BRUSH_POINT_LIMIT) return;
+  interaction.drag.last = point;
+  const round = (value) => Math.round(Math.min(2, Math.max(-1, value)) * 1e4) / 1e4;
+  const strokes = [...part.strokes.slice(0, -1), { ...stroke, pts: [...stroke.pts, round(point.u), round(point.v)] }];
+  updatePart(interaction.maskId, interaction.partIndex, { strokes }, { checkpoint: false, render: false });
 }
 
 /** Where a pointer lands on the RAW base (uv 0–1, may be outside), or null. */
@@ -11387,6 +11513,7 @@ function maskPointerDown(event) {
   if (!point) return;
   event.preventDefault();
   event.stopImmediatePropagation();
+  if (interaction.action === 'brush') { brushStrokeStart(event, interaction, point); placeBrushCursor(event); return; }
   if (interaction.action === 'pick') {
     if (point.u < 0 || point.u > 1 || point.v < 0 || point.v > 1) return;
     const pick = { x: Math.round(point.u * 1e4) / 1e4, y: Math.round(point.v * 1e4) / 1e4 };
@@ -11418,11 +11545,13 @@ function maskShape(action, start, end) {
 
 function maskPointerMove(event) {
   const interaction = maskUi()?.interaction;
+  if (interaction?.action === 'brush' && event.isPrimary) placeBrushCursor(event);
   if (!interaction?.drag || interaction.drag.pointerId !== event.pointerId) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   const point = viewerPointToBase(event);
   if (!point) return;
+  if (interaction.drag.brush) { brushStrokeMove(interaction, point); return; }
   const { start } = interaction.drag;
   const far = Math.hypot(point.u - start.u, point.v - start.v) >= 0.01;
   if (!far) return;
@@ -11435,6 +11564,14 @@ function maskPointerUp(event) {
   if (!interaction?.drag || interaction.drag.pointerId !== event.pointerId) return;
   event.preventDefault();
   event.stopImmediatePropagation();
+  if (interaction.drag.brush) {
+    // The brush stays on for the next stroke until 完成 or Esc.
+    interaction.drag = null;
+    if (event.pointerType !== 'mouse') placeBrushCursor(null);
+    renderLocalMasks();
+    renderMaskCoverage();
+    return;
+  }
   const moved = interaction.drag.moved;
   endMaskInteraction();
   renderLocalMasks();
@@ -11545,7 +11682,7 @@ function maskLayer(photoId, mask, grid) {
   const key = JSON.stringify([photoId, grid.width, grid.height, mask.components, mask.feather, mask.invert]);
   let layer = ui.layers.get(key);
   if (!layer) {
-    const combined = composeMaskParts(mask.components, grid.width, grid.height, aiWeights, { aspect: grid.aspect });
+    const combined = composeMaskParts(mask.components, grid.width, grid.height, aiWeights, { aspect: grid.aspect, reuseBrush: true });
     const weights = finishWeights(combined, grid.width, grid.height, { feather: mask.feather, invert: mask.invert });
     layer = { key, bytes: weightsToBytes(weights), coverage: weightCoverage(weights) };
     if (ui.layers.size > 24) ui.layers.clear();
@@ -11611,8 +11748,30 @@ function maskPanelHidden() {
   elements.viewerStage.addEventListener('pointerdown', maskPointerDown, { capture: true });
   elements.viewerStage.addEventListener('pointermove', maskPointerMove, { capture: true });
   for (const type of ['pointerup', 'pointercancel']) elements.viewerStage.addEventListener(type, maskPointerUp, { capture: true });
+  elements.viewerStage.addEventListener('pointerleave', () => { if (!ui.interaction?.drag) placeBrushCursor(null); });
+  // 筆刷 (D-112)
+  for (const button of ui.brushModes) {
+    button.addEventListener('click', () => { ui.brush.erase = button.dataset.brushErase === '1'; renderBrushControls(); });
+  }
+  for (const [name, { input }] of Object.entries(ui.brushInputs)) {
+    input.addEventListener('input', () => { ui.brush[name] = Number(input.value); renderBrushControls(); saveBrushSettings(); });
+  }
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && ui.interaction) { event.preventDefault(); endMaskInteraction(); renderLocalMasks(); updateLocalMaskPreview(); }
+    if (event.key === 'Escape' && ui.interaction) { event.preventDefault(); endMaskInteraction(); renderLocalMasks(); updateLocalMaskPreview(); return; }
+    if (ui.interaction?.action !== 'brush' || event.metaKey || event.ctrlKey || event.target.closest?.('input[type="text"], input[type="search"], textarea')) return;
+    if (event.key === '[' || event.key === ']') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const step = Math.max(2, Math.round(ui.brush.size * 0.12));
+      ui.brush.size = Math.min(100, Math.max(1, ui.brush.size + (event.key === ']' ? step : -step)));
+      renderBrushControls();
+      saveBrushSettings();
+      if (ui.brushCursor && !ui.brushCursor.hidden) {
+        const height = parseFloat(elements.viewerCanvas.style.height) * zoom.scale;
+        const diameter = Math.max(4, 2 * brushRadius(ui.brush.size) * height);
+        Object.assign(ui.brushCursor.style, { width: `${diameter}px`, height: `${diameter}px` });
+      }
+    }
   }, { capture: true });
   renderLocalMasks();
 })();

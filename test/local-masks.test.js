@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { inflateSync } from 'node:zlib';
 import {
-  activeLocalMasks, applyLocalLayers, composeMaskParts, detectorKind, featherRadius, gradientWeight, guidedFilter, LOCAL_MASK_LIMIT,
+  activeLocalMasks, applyLocalLayers, BRUSH_POINT_LIMIT, brushRaster, composeMaskParts, detectorKind, featherRadius, gradientWeight, guidedFilter, LOCAL_MASK_LIMIT,
   localAdjustPixel, MASK_COMPONENT_LIMIT, maskPartsLabel, maskWeights, newLocalMask, newMaskComponent, normalizeLocalMask,
   normalizeLocalMasks, outputMapping, refineMask, resampleMask,
 } from '../public/local-adjust.js';
@@ -237,4 +237,45 @@ test('face detections pass the face parts to the detector, and tiny ones still c
   assert.deepEqual(calls.filter((kind) => kind !== 'none'), ['face:eyes,lips']);
   // Kept as a layer, it goes on to decode the (missing) JPEG instead of returning "not applied".
   assert.ok(result.error, `a one-pixel face part must not be dropped as empty: ${JSON.stringify(result)}`);
+});
+
+test('brush strokes: validated, painted, erased and mapped like gradients', () => {
+  const mask = newLocalMask('brush', 'b1');
+  assert.deepEqual(mask.components, [{ kind: 'brush', mode: 'add', strokes: [] }]);
+  assert.equal(mask.feather, 0);
+  const part = normalizeLocalMask({ id: 'b2', components: [{ kind: 'brush', strokes: [
+    { r: 0.1, soft: 0, pts: [0.2, 0.5, 0.8, 0.5] },
+    { r: 0.05, soft: 0, erase: true, pts: [0.5, 0.5] },
+    { r: 0.1, soft: 0, flow: 0.5, pts: [0.5, 0.15] },
+  ] }] }).components[0];
+  assert.deepEqual(part.strokes[0], { r: 0.1, soft: 0, flow: 1, erase: false, pts: [0.2, 0.5, 0.8, 0.5] });
+  assert.equal(maskPartsLabel({ components: [part] }), '筆刷（3 筆）');
+  const width = 300; const height = 200; const aspect = 1.5;
+  const raster = brushRaster(part, width, height, aspect);
+  const at = (u, v) => raster[Math.floor(v * height) * width + Math.floor(u * width)];
+  assert.equal(at(0.3, 0.5), 1); // on the line
+  assert.equal(at(0.5, 0.5), 0); // erased afterwards
+  assert.equal(at(0.3, 0.75), 0); // 0.25 heights away
+  assert.ok(Math.abs(at(0.5, 0.15) - 0.5) < 1e-6); // half density
+  // A soft brush fades from the core to the rim.
+  const soft = brushRaster({ strokes: [{ r: 0.1, soft: 100, flow: 1, erase: false, pts: [0.5, 0.5] }] }, width, height, aspect);
+  const edge = soft[Math.floor(0.56 * height) * width + 150];
+  assert.ok(edge > 0.1 && edge < 0.9, `soft edge ${edge}`);
+  // Composition samples the base raster through toBase (here: the output is the right half).
+  const combined = composeMaskParts([part], 150, 200, [null], { toBase: (u, v) => [0.5 + u * 0.5, v], aspect });
+  assert.equal(combined[100 * 150 + 30], 1); // u 0.6, v 0.5
+  assert.equal(combined[100 * 150 + 0], 0); // u 0.5: erased
+  // Reusing the earlier strokes' raster gives the same result.
+  const grown = { ...part, strokes: [...part.strokes, { r: 0.05, soft: 50, flow: 1, erase: false, pts: [0.1, 0.9, 0.3, 0.9] }] };
+  composeMaskParts([part], 300, 200, [null], { aspect, reuseBrush: true });
+  const reused = composeMaskParts([grown], 300, 200, [null], { aspect, reuseBrush: true });
+  assert.deepEqual(reused, composeMaskParts([grown], 300, 200, [null], { aspect }));
+  // Limits keep saved recipes small.
+  assert.throws(() => normalizeLocalMask({ id: 'b3', components: [{ kind: 'brush', strokes: [{ r: 0.1, pts: [0.5] }] }] }));
+  assert.throws(() => normalizeLocalMask({ id: 'b3', components: [{ kind: 'brush', strokes: [{ r: 0.9, pts: [0.5, 0.5] }] }] }));
+  const many = Array.from({ length: (BRUSH_POINT_LIMIT + 1) * 2 }, (_, index) => (index % 2 ? 0.5 : 0.1 + index / (BRUSH_POINT_LIMIT * 4)));
+  assert.throws(() => normalizeLocalMask({ id: 'b3', components: [{ kind: 'brush', strokes: [{ r: 0.1, pts: many }] }] }), /另開/);
+  // A full brush recipe fits the recipe body limit with room to spare.
+  const full = Array.from({ length: 12 }, () => ({ kind: 'brush', mode: 'add', strokes: [{ r: 0.1, soft: 50, flow: 1, erase: false, pts: many.slice(0, BRUSH_POINT_LIMIT * 2).map((value) => Math.round(value * 1e4) / 1e4 + 0.0001) }] }));
+  assert.ok(JSON.stringify(full).length < 2 * 1024 * 1024);
 });
