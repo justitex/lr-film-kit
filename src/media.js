@@ -10,14 +10,18 @@ const allowedSizes = new Set([320, 640, 1600]);
 const inFlight = new Map();
 const PREVIEW_VERSION = 2;
 
+// sips applies -r and -f in the reverse of the order they are given (checked on
+// macOS: `-r 90 -f horizontal` flips first, then rotates). Orientation 5
+// (transpose) is "rotate 90° clockwise, then mirror", 7 (transverse) is
+// "rotate 270°, then mirror", so the mirror is written first.
 export function sipsOrientationArgs(orientation) {
   const value = Number(orientation ?? 1);
   if (value === 2) return ['-f', 'horizontal'];
   if (value === 3) return ['-r', '180'];
   if (value === 4) return ['-f', 'vertical'];
-  if (value === 5) return ['-r', '90', '-f', 'horizontal'];
+  if (value === 5) return ['-f', 'horizontal', '-r', '90'];
   if (value === 6) return ['-r', '90'];
-  if (value === 7) return ['-r', '270', '-f', 'horizontal'];
+  if (value === 7) return ['-f', 'horizontal', '-r', '270'];
   if (value === 8) return ['-r', '270'];
   return [];
 }
