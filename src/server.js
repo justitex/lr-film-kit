@@ -876,9 +876,9 @@ async function serveStatic(requestPath, response) {
   const requested = requestPath === '/' ? '/index.html' : requestPath;
   const filePath = path.resolve(publicRoot, `.${requested}`);
   if (!isInside(publicRoot, filePath)) return false;
-  if (config.appName !== 'LR film' && (requested === '/index.html' || requested === '/manifest.webmanifest')) {
+  if ((config.appName !== 'LR film' || config.hubUrl) && (requested === '/index.html' || requested === '/manifest.webmanifest')) {
     try {
-      const body = Buffer.from(brandedStatic(requested, await readFile(filePath, 'utf8'), config.appName), 'utf8');
+      const body = Buffer.from(brandedStatic(requested, await readFile(filePath, 'utf8'), config.appName, config.hubUrl), 'utf8');
       response.writeHead(200, {
         ...securityHeaders,
         'Content-Type': requested === '/index.html' ? 'text/html; charset=utf-8' : 'application/manifest+json; charset=utf-8',

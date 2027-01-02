@@ -11911,3 +11911,30 @@ try { tourSeen = localStorage.getItem(TOUR_KEY) === '1'; } catch { tourSeen = tr
 if (!tourSeen && tourEls.dialog && !document.querySelector('dialog[open]')) setTimeout(() => {
   if (!document.querySelector('dialog[open]')) openTour();
 }, 600);
+
+// 2027-01-02 防誤觸：🧭 第一下只變成「回 Hub？」，再點一次才離開；0.6 秒內的連點不算，4 秒後或點別處還原
+(() => {
+  let armed = null, at = 0, timer = 0;
+  const reset = () => {
+    if (!armed) return;
+    clearTimeout(timer);
+    armed.textContent = '🧭';
+    armed.setAttribute('aria-label', '回 Project Hub');
+    for (const p of ['width', 'paddingLeft', 'paddingRight', 'fontSize', 'whiteSpace']) armed.style[p] = '';
+    armed = null;
+  };
+  document.addEventListener('click', e => {
+    const a = e.target.closest ? e.target.closest('a.hub-back') : null;
+    if (!a) { reset(); return; }
+    if (a === armed && Date.now() - at > 600) { reset(); return; }
+    e.preventDefault();
+    if (a === armed) return;
+    reset();
+    armed = a; at = Date.now();
+    a.textContent = '回 Hub？';
+    a.setAttribute('aria-label', '再點一次回 Project Hub');
+    Object.assign(a.style, {width: 'auto', paddingLeft: '10px', paddingRight: '10px', fontSize: '13px', whiteSpace: 'nowrap'});
+    timer = setTimeout(reset, 4000);
+  }, true);
+  window.addEventListener('pagehide', reset);
+})();

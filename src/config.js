@@ -61,6 +61,8 @@ export const config = Object.freeze({
   // Shown in the tab title, the header and the installed app name, so several
   // instances (e.g. one per photo collection) can be told apart.
   appName: (process.env.LR_FILM_APP_NAME ?? '').trim().slice(0, 40) || 'LR film',
+  // Optional https link to your own start page, shown as a compass button in the header.
+  hubUrl: /^https:\/\/[^\s"<>]+$/u.test((process.env.LR_FILM_HUB_URL ?? '').trim()) ? process.env.LR_FILM_HUB_URL.trim() : '',
   host: process.env.LR_FILM_HOST ?? '127.0.0.1',
   port: positiveInteger(process.env.LR_FILM_PORT, 4173),
   // 分享相簿（D-084）：對外服務只綁 127.0.0.1；0 = 不啟動。網址給 UI 組連結用。

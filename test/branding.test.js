@@ -18,3 +18,12 @@ test('LR_FILM_APP_NAME renames the tab title, header and installed app', () => {
   assert.match(brandedStatic('/index.html', html, 'A$&B$1'), /<title>A\$&amp;B\$1<\/title>/u);
   assert.equal(brandedStatic('/app.js', 'x', '隨手拍'), null);
 });
+
+test('LR_FILM_HUB_URL adds one compass link before the name', () => {
+  const plain = html.replace(/<a class="hub-back"[^>]*>🧭<\/a>/u, '');
+  const out = brandedStatic('/index.html', plain, '隨手拍', 'https://hub.example/?a=1&b=2');
+  assert.match(out, /<h1><a class="hub-back" href="https:\/\/hub\.example\/\?a=1&amp;b=2"[^>]*>🧭<\/a>隨手拍<\/h1>/u);
+  assert.doesNotMatch(brandedStatic('/index.html', plain, '隨手拍'), /class="hub-back"/u);
+  const again = brandedStatic('/index.html', out, 'LR film', 'https://hub.example/');
+  assert.equal(again.match(/class="hub-back"/gu).length, 1);
+});
